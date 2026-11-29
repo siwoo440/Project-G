@@ -73,7 +73,7 @@ namespace ProjectG // 프로젝트 게임 영역
             freeTraining?.onClick.AddListener(OpenTraining); // 자유 훈련으로 현재 조종사 전달
             bossRush?.onClick.AddListener(OpenBossRush); // 기존 보스와 같은 충돌·패턴의 연속 도전
             Choose(FlightPilotRoster.CanSelect(FlightSortieChoice.Initial) ? FlightSortieChoice.Initial : FlightBroomPilot.Aria); // 이어서하기 또는 첫 조종사
-            map?.Initialize(); // 실제 지도 선택지 연결
+            map?.Initialize(gear, book); // 탐험의 출항 장착과 실제 지도 선택지 연결
             expedition?.onClick.AddListener(OpenExpedition); // 마우스로 탐험 지도
             string draft = FlightTrainingMode.ConsumeDraft(); // 연습에서 돌아온 미저장 조합
             if (draft != null) // 제작 화면에서 진입한 연습의 복귀

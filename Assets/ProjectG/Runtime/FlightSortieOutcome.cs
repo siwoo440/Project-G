@@ -112,7 +112,7 @@ namespace ProjectG // 프로젝트 게임 영역
             heading.text = $"{mode} {(cleared ? "완료" : "실패")}"; // 전투에 표시할 실제 결과
             if (stage.IsExpedition) // 실제 교전과 최종 전투 종료를 한 번 반영
             {
-                FlightExpedition.Resolve(cleared); // 체크포인트 전진 또는 임시 재화 정리
+                FlightExpedition.Resolve(cleared, cleared ? experience.CaptureExpedition() : null); // 완료 지점의 실제 임시 성장 반영
             }
             flight.SetSortieEnded(true); // 결과 확인에 쓸 클릭이 비행으로 넘어가지 않도록 분리
             priorLock = Cursor.lockState; // 현재 전투의 커서 제어 기록

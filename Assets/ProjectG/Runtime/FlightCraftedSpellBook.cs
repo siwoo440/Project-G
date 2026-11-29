@@ -51,6 +51,8 @@ namespace ProjectG // 프로젝트 게임 영역
         private readonly int[] runPriorities = new int[2]; // 이번 출격의 고정 슬롯 우선순위
         private readonly int[] runOrder = new int[2]; // 이번 출격의 고정 편성 순서
         private int nextOrder = 1; // 다음 수동 편성의 순서 번호
+        private CraftedSpellRecipe[] expeditionLanes; // 영구 편성과 분리한 출항 마법
+        private int[] expeditionPriorities; // 탐험 중에만 사용할 유지 우선순위
         private bool runConfigured; // 실제 슬롯과 한도 검사 준비 여부
         private CraftedSpellRecipe trainingOverride; // 저장하지 않은 자유 훈련 조합
         private bool hasTrainingOverride; // 빈 미리보기 조합도 저장 편성과 분리
@@ -348,9 +350,20 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal bool PreparePreset(string[] recipes, string[] references, int[] values, float magicAttack, out CraftedSpellRecipe[] prepared, out string reason) // 마법 사본과 적용 후 공격력의 사전 검사
         {
+            if (!AppliesNow) // 전투 도중의 프리셋 변경 차단
+            {
+                prepared = null; // 적용할 구성 없음
+                reason = "출격 준비 상태와 마법 슬롯을 확인하세요."; // 준비 화면 안내
+                return false; // 영구 조합 보호
+            }
+            return CheckPresetMagic(recipes, references, values, magicAttack, out prepared, out reason); // 준비에서만 공통 확인 사용
+        }
+
+        private bool CheckPresetMagic(string[] recipes, string[] references, int[] values, float magicAttack, out CraftedSpellRecipe[] prepared, out string reason) // 임시·영구 장착의 동일한 유효성 검사
+        {
             prepared = null; // 실패할 때 적용할 구성 없음
             reason = null; // 성공 시 실패 사유 없음
-            if (!AppliesNow || recipes == null || recipes.Length != 2 || references == null || references.Length != 2 || values == null || values.Length != 2 || Array.Exists(values, value => value < 0 || value > 2)) // 출격 준비 상태와 저장 구조
+            if (recipes == null || recipes.Length != 2 || references == null || references.Length != 2 || values == null || values.Length != 2 || Array.Exists(values, value => value < 0 || value > 2)) // 출격 준비 상태와 저장 구조
             {
                 reason = "출격 준비 상태와 마법 슬롯을 확인하세요."; // 전투 중 변경이나 손상된 구성 안내
                 return false; // 저장과 현재 슬롯 보존
@@ -386,6 +399,55 @@ namespace ProjectG // 프로젝트 게임 영역
             }
             prepared = result; // 모든 검증을 통과한 두 슬롯
             return true; // 부품 적용 전의 마법 검사 완료
+        }
+
+        internal bool ApplyExpeditionMagic(string[] recipes, int[] values, float magicAttack) // 탐험 출항 당시 조합과 우선순위 검증
+        {
+            if (!CheckPresetMagic(recipes, new string[2], values, magicAttack, out CraftedSpellRecipe[] prepared, out _)) // 사용자 갤러리와 구분한 구성 복원
+            {
+                return false; // 유효하지 않은 기존 체크포인트
+            }
+            expeditionLanes = prepared; // 영구 도감과 분리한 출항 조합
+            expeditionPriorities = (int[])values.Clone(); // 저장된 출항 우선순위의 복사
+            AssignRunLanes(); // 이 모드에서만 실전 편성 계산
+            return true; // 외부 파일을 쓰지 않는 임시 복원
+        }
+
+        internal FlightExpedition.SpellGrowth[] CaptureExpeditionGrowth() // 실제 구성마다 강화 단계 복사
+        {
+            var result = new System.Collections.Generic.List<FlightExpedition.SpellGrowth>(); // JsonUtility로 저장할 자료
+            foreach (var pair in growth) // 공유 ID별 하나의 실제 강화
+            {
+                result.Add(new FlightExpedition.SpellGrowth { id = pair.Key, ranks = (int[])pair.Value.Clone() }); // 기존 출격의 배열 독립화
+            }
+            return result.ToArray(); // 현재 다음 노드의 임시 성장
+        }
+
+        internal void RestoreExpeditionGrowth(FlightExpedition.SpellGrowth[] saved) // 실제 사용 중인 구성만 복원
+        {
+            if (saved == null) // 이전 형식의 임시 강화 없음
+            {
+                return; // 신규 슬롯의 기본값
+            }
+            foreach (FlightExpedition.SpellGrowth item in saved) // 실제 구성마다 한 번 적용
+            {
+                if (item?.ranks?.Length != 7 || Array.Exists(item.ranks, n => n < 0 || n > 3)) // 기존 강화를 읽을 수 있는 값
+                {
+                    continue; // 손상된 배열 제외
+                }
+                int slot = runningLanes[0]?.Id == item.id ? 0 : runningLanes[1]?.Id == item.id ? 1 : -1; // 현재 전투에 장착된 동일 구성
+                if (slot < 0 || string.IsNullOrEmpty(item.id) || growth.ContainsKey(item.id)) // 다른 구성과 중복 복원 차단
+                {
+                    continue; // 기존 마법 상태 유지
+                }
+                for (int index = 0; index < item.ranks.Length; index++) // 일곱 실제 강화 효과
+                {
+                    for (int rank = 0; rank < item.ranks[index]; rank++) // 유효한 성장 단계만 차례로 적용
+                    {
+                        TryUpgrade(slot, (Upgrade)index); // 비호환과 +3 상한을 기존 로직으로 확인
+                    }
+                }
+            }
         }
 
         internal void ApplyPresetMagic(CraftedSpellRecipe[] prepared, string[] references, int[] values) // 사전 검증한 두 슬롯을 함께 확정
@@ -493,6 +555,11 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void AssignRunLanes() // 출격 때 편성한 마법의 좌우 배정
         {
+            if (expeditionLanes != null) // 같은 탐험의 연속 노드
+            {
+                ConfigureRun(expeditionLanes[0], expeditionLanes[1], expeditionPriorities[0], expeditionPriorities[1], 0, 1); // 고정한 두 슬롯과 유지 순서
+                return; // 영구 슬롯 무작위 배정과 분리
+            }
             if (hasTrainingOverride) // 제작 중인 단일 마법의 독립 훈련
             {
                 ConfigureRun(trainingOverride, null, 1, 1, 0, 1); // 저장 편성과 분리한 단일 시험 조합

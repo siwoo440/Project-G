@@ -51,6 +51,21 @@ namespace ProjectG // 프로젝트 게임 영역
             ResetRun(); // 첫 체력과 그레이즈 설정
         }
 
+        internal void CaptureExpedition(FlightExpedition.Carry state) // 완료한 전투의 실제 지속 가능한 체력
+        {
+            state.health = Health; // 다음 전투의 남은 현재 체력
+            state.capacity = capacityBonus; // 임시 카드의 최대 체력 증가
+            state.maxHealth = MaxHealth; // 지도 회복의 실제 상한
+            state.shield = ItemShield; // 소비되지 않은 아이템 보호 횟수
+        }
+
+        internal void RestoreExpedition(FlightExpedition.Carry state) // 시간제 효과를 제외한 체력 복원
+        {
+            capacityBonus = state.capacity; // 임시 체력 카드의 증가량
+            Health = Mathf.Clamp(state.health, 1, MaxHealth); // 현재 조종사에 맞는 체력 경계
+            ItemShield = state.shield; // 남은 보유 보호 횟수
+        }
+
         public void ResetRun() // 출격 재시작의 체력과 판정 초기화
         {
             capacityBonus = 0; // 이전 출격의 체력 증가 제거

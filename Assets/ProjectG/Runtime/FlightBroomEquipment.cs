@@ -528,9 +528,20 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal bool CanApplyPreset(int pilot, string[] ids, out float magicAttack, out string reason) // 여덟 부품의 사전 검증과 예상 마법 공격력
         {
+            if (pilot != (int)ActivePilot) // 일반 프리셋은 현재 조종사의 것만 사용
+            {
+                magicAttack = 0f; // 확인할 수 없는 프리셋의 기본값
+                reason = "현재 캐릭터 또는 부품 슬롯을 확인하세요."; // 조종사 불일치 안내
+                return false; // 영구 장비 보존
+            }
+            return CanUseExpeditionParts(pilot, ids, out magicAttack, out reason); // 같은 개별 부품과 능력치 검사
+        }
+
+        internal bool CanUseExpeditionParts(int pilot, string[] ids, out float magicAttack, out string reason) // 저장된 조종사의 출항 부품 사전 검증
+        {
             magicAttack = 0f; // 실패할 때 유효한 공격력 없음
             reason = null; // 성공 시 실패 사유 없음
-            if (pilot != (int)ActivePilot || ids == null || ids.Length != equipped.GetLength(1)) // 현재 캐릭터와 부위 수 확인
+            if (pilot < 0 || pilot >= equipped.GetLength(0) || ids == null || ids.Length != equipped.GetLength(1)) // 조종사와 부위 수 확인
             {
                 reason = "현재 캐릭터 또는 부품 슬롯을 확인하세요."; // 적용 불가능한 조합 안내
                 return false; // 실제 장착을 바꾸지 않음
@@ -597,6 +608,16 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal bool ApplyPresetParts(int pilot, string[] ids) // 검증한 여덟 부품의 동시 교체와 현재 장착 저장
         {
+            if (!ApplyExpeditionParts(pilot, ids)) // 현재 조합에도 동일한 소유 검사
+            {
+                return false; // 다른 저장과 편성 유지
+            }
+            SaveLoadouts(); // 일반 조립과 프리셋만 영구 장착 저장
+            return true; // 실제 일반 장착 완료
+        }
+
+        internal bool ApplyExpeditionParts(int pilot, string[] ids) // 검증한 여덟 부품의 현재 씬 장착
+        {
             if (!CanApplyPreset(pilot, ids, out _, out _)) // 적용 직전에도 소유·충돌 재검사
             {
                 return false; // 실제 장착과 저장 보존
@@ -610,8 +631,7 @@ namespace ProjectG // 프로젝트 게임 영역
                 Equip(string.IsNullOrEmpty(ids[slot]) ? null : owned[ids[slot]], pilot, slot); // 개별 사본 또는 빈 슬롯
             }
             ApplyLoadout(); // 여덟 부위의 외형과 효과를 한 번에 갱신
-            SaveLoadouts(); // 현재 장착 상태의 영구 저장
-            return true; // 전체 부품 적용 완료
+            return true; // 원래 영구 편성을 보존한 전체 적용 완료
         }
 
         internal float ComparePart(FlightBroomSlot slot, string id, FlightBroomStat stat) // 후보 장착 시 활성 조합과의 차이

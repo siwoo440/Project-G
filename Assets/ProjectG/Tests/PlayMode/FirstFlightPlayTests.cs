@@ -7976,6 +7976,17 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("이리스")); // 첫 탐험 조종사 유지
                 Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("+20%")); // 임시 성장 저장은 복원
                 Assert.That(HudText(map.Find("Card/Primary/Label")), Does.Contain("최종 전투")); // 최종 전투 직전 지점
+                ClickPauseButton(map, "Card/Close"); // 같은 준비 씬에서 구버전 저장도 확인
+                string oldCheckpoint = System.Text.RegularExpressions.Regex.Replace(checkpoint, ",\\\"parts\\\".*}$", "}"); // 신규 필드가 없는 기존 v1 기록
+                Assert.That(oldCheckpoint, Does.Not.Contain("\"hasCarry\"")); // 새로운 값이 빠진 실제 직렬 형식
+                PlayerPrefs.SetString(record, oldCheckpoint); // 이전 형식으로 별도 복원
+                reset.Invoke(null, null); // 메모리에서 새 편성과 성장 제거
+                ClickPauseButton(briefing, "Ready/Expedition"); // 구버전 탐험 지점 열기
+                Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("이리스")); // 이전 조종사 보존과 신규 필드 생략 허용
+                ClickPauseButton(map, "Card/Close"); // 실제 전투는 신규 편성의 복원 경로 사용
+                PlayerPrefs.SetString(record, checkpoint); // 저장한 신규 편성으로 돌아오기
+                reset.Invoke(null, null); // 같은 디스크에서 다시 가져오기
+                ClickPauseButton(briefing, "Ready/Expedition"); // 검증할 탐험 복구
                 ClickPauseButton(map, "Card/Primary"); // 실제 탐험의 최종 보스
                 yield return WaitForActiveScene(OuterIslandsPath); // 같은 하늘섬 지형
                 Transform pilot = FindPilot(); // 탐험의 이리스
@@ -8006,6 +8017,17 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 yield return AdvanceStageTo(timeline, 2.2f); // 첫 떼 등장
                 Assert.That(Metric(timeline, "ActiveEnemyCount"), Is.EqualTo(2)); // 실제 첫 일반 마물 둘
                 Assert.That(HudText(LocateCombatHud().transform.Find("WaveReadout/Wave")), Does.Contain("탐험")); // 기존 웨이브와 다른 탐험 상태를 표시
+                pilot = FindPilot(); // 교전의 조종사와 현재 출격 상태
+                vitals = pilot.GetComponent("FlightPilotVitals"); // 체력을 직접 확인할 실제 대상
+                var health = vitals.GetType().GetProperty("Health"); // 전투와 지도의 동일 체력
+                int beforeHit = (int)health.GetValue(vitals); // 피해 전 체력
+                vitals.GetType().GetMethod("ResolveThreat", hidden).Invoke(vitals, new object[] { Vector3.zero, Vector3.forward, .1f, 40, false, false }); // 회복과 교전 체력 이월에 쓰는 피격
+                int injured = (int)health.GetValue(vitals); // 장비 감소 이후의 실제 체력
+                Assert.That(beforeHit - injured, Is.GreaterThan(25)); // 다음 노드에서 25 회복을 확인할 체력 간격
+                Component cards = LocateCombatHud().GetComponent("FlightUpgradeChoices"); // 실제 출격에서 적용할 카드
+                var applyCard = cards.GetType().GetMethod("Apply", hidden); // 같은 피해 선택의 적용 지점
+                object damageCard = System.Enum.Parse(applyCard.GetParameters()[0].ParameterType, "Damage"); // 공용 자동탄 피해 카드
+                applyCard.Invoke(cards, new[] { damageCard }); // 교전에서 한 번 임시 강화
                 foreach (Transform route in encounter) // 현재 실제 마물만 빠르게 종료
                 {
                     if (route.gameObject.activeSelf && route.GetComponent("FlightEnemy") is Component enemy) // 장면의 적과 실제 피해
@@ -8026,6 +8048,29 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("보급표 2장")); // 교전에만 보급표 2장
                 Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("+20%")); // 같은 탐험 임시 성장
                 Assert.That(PlayerPrefs.GetInt(root + ".Pilot"), Is.EqualTo(1)); // 본편 조종사 저장 보존
+                checkpoint = PlayerPrefs.GetString(record); // 교전을 마친 실제 디스크용 상태
+                Assert.That(checkpoint, Does.Contain("\"parts\":[").And.Contain("\"spells\":[").And.Contain("\"hasCarry\":true").And.Contain("\"cards\":[")); // 출발 장비와 실제 전투에서 저장한 성장
+                var savedHealth = System.Text.RegularExpressions.Regex.Match(checkpoint, "\\\"health\\\":(\\d+)"); // 교전 종료 시점의 실제 체력
+                Assert.That(savedHealth.Success, Is.True); // 완료한 교전의 체력 필드 존재
+                int healedHealth = int.Parse(savedHealth.Groups[1].Value) + 25; // 다음 전투에 복원할 회복 값
+                Transform heal = map.Find("Card/Heal"); // 상점의 실제 회복 버튼
+                Assert.That(heal.GetComponent<Button>().interactable, Is.True); // 체력과 보급표가 충분한 회복
+                Assert.That(((RectTransform)heal).anchoredPosition.y, Is.EqualTo(((RectTransform)map.Find("Card/Abandon")).anchoredPosition.y)); // 안내와 겹치지 않는 버튼 행
+                ClickPauseButton(map, "Card/Heal"); // 보급표 한 장을 쓰는 실제 상품
+                Assert.That(HudText(map.Find("Card/Summary")), Does.Contain("보급표 1장")); // 회복 비용 한 번 차감
+                Assert.That(heal.GetComponent<Button>().interactable, Is.False); // 같은 회복 상품의 중복 차단
+                ClickPauseButton(map, "Card/Primary"); // 다음 교전 직전 체크포인트 확정
+                ClickPauseButton(map, "Card/Close"); // 전투 없이 실제 준비 화면으로
+                reset.Invoke(null, null); // 메모리를 비워 저장 복원을 확인
+                ClickPauseButton(GameObject.Find("SortieBriefing").transform, "Ready/Expedition"); // 같은 저장을 다시 열기
+                ClickPauseButton(map, "Card/Primary"); // 최종 전투로 이동
+                yield return WaitForActiveScene(OuterIslandsPath); // 최종 노드의 실제 새 씬
+                pilot = FindPilot(); // 장비와 성장 상태를 복구한 조종사
+                vitals = pilot.GetComponent("FlightPilotVitals"); // 다음 전투의 생존 상태
+                Assert.That(health.GetValue(vitals), Is.EqualTo(healedHealth)); // 상점 회복을 포함한 현재 체력 유지
+                cards = LocateCombatHud().GetComponent("FlightUpgradeChoices"); // 재개한 다음 전투의 카드 선택기
+                Assert.That(cards.GetType().GetMethod("DamageScale").Invoke(cards, new object[] { false }), Is.EqualTo(1.1f).Within(.001f)); // 교전에서 얻은 공용 카드 유지
+                Assert.That(PlayerPrefs.GetInt(root + ".Pilot"), Is.EqualTo(1)); // 탐험 복원이 본편 편성을 변경하지 않음
             }
             finally
             {

@@ -24,6 +24,34 @@ namespace ProjectG // 프로젝트 게임 영역
             public int tokens; // 해당 탐험의 임시 보급표
             public int power; // 자동탄 피해의 임시 강화 단계
             public bool bought; // 상점의 한 번 구매한 상태
+            public bool healed; // 회복 상품의 구매 여부
+            public string[] parts; // 출발할 때의 여덟 장비 ID
+            public string[] spells; // 출발할 때의 두 마법 ID
+            public int[] priorities; // 각 마법의 자동 해제 우선순위
+            public bool hasCarry; // 전투에서 성장 데이터를 실제로 저장한 표시
+            public Carry carry; // 완료한 노드에서 동결한 임시 성장
+        }
+
+        [Serializable] // 다음 전투에서 복구할 전투 성장
+        internal sealed class Carry
+        {
+            public int level; // 완료 지점의 레벨
+            public int xp; // 마지막 레벨에서 남은 경험치
+            public int health; // 살아 있는 상태의 현재 체력
+            public int maxHealth; // 회복과 실제 체력 제한
+            public int capacity; // 최대 체력을 늘린 카드의 누적
+            public int shield; // 아이템 보호막 잔여 횟수
+            public int[] cards; // 공용·전용·보조 카드 랭크
+            public float[] items; // 임시 강화 아이템 수치
+            public int[] itemCounts; // 개별 임시 강화 횟수
+            public SpellGrowth[] magic; // 제작 마법의 공유 강화
+        }
+
+        [Serializable] // JsonUtility로 저장하는 마법 성장 요소
+        internal sealed class SpellGrowth
+        {
+            public string id; // 정규화한 제작 마법 ID
+            public int[] ranks; // 일곱 제작 강화의 단계
         }
 
         internal static Checkpoint Current { get; private set; } // 실전과 지도에서 함께 읽는 이번 상태
@@ -49,6 +77,10 @@ namespace ProjectG // 프로젝트 게임 영역
             try // 손상된 체크포인트에서 원래 게임 계속 가능
             {
                 Checkpoint saved = JsonUtility.FromJson<Checkpoint>(PlayerPrefs.GetString(Key)); // 하나의 원자적 탐험 스냅샷
+                if (saved != null && !saved.hasCarry) // 구버전과 전투 전 체크포인트의 기본값
+                {
+                    saved.carry = null; // Unity가 준비한 빈 중첩 객체 제거
+                }
                 if (Valid(saved)) // 이전 버전 및 실제 진행 조건 검사
                 {
                     Current = saved; // 마지막으로 확정한 지점
@@ -60,14 +92,14 @@ namespace ProjectG // 프로젝트 게임 영역
             }
         }
 
-        internal static bool StartFrom(FlightBroomPilot pilot) // 선택한 조종사로 하나의 탐험 시작
+        internal static bool StartFrom(FlightBroomPilot pilot, string[] parts, string[] spells, int[] priorities) // 선택한 조종사로 하나의 탐험 시작
         {
             if (Current != null || !FlightPilotRoster.CanSelect(pilot)) // 이미 시작한 탐험 또는 잠긴 조종사
             {
                 return false; // 기존 체크포인트 보존
             }
 
-            Current = new Checkpoint { pilot = pilot }; // 항구와 초기 보급
+            Current = new Checkpoint { pilot = pilot, parts = parts, spells = spells, priorities = priorities }; // 항구와 초기 보급
             Save(); // 중단해도 같은 조종사로 복구
             return true; // 지도 갱신 허용
         }
@@ -116,6 +148,24 @@ namespace ProjectG // 프로젝트 게임 영역
             return true; // 상점 표시를 갱신
         }
 
+        internal static bool CanHeal() // 체력을 잃은 상태의 상점 구매 자격
+        {
+            return Current?.node == FlightExpeditionNode.Merchant && !Current.healed && Current.tokens > 0 && Current.carry != null && Current.carry.health < Current.carry.maxHealth; // 체력과 잔액 및 중복 확인
+        }
+
+        internal static bool Heal() // 보급표 한 장을 쓰는 시험 회복 상품
+        {
+            if (!CanHeal()) // 회복할 수 없는 상태
+            {
+                return false; // 보급과 회복 상태 유지
+            }
+            Current.carry.health = Mathf.Min(Current.carry.maxHealth, Current.carry.health + 25); // 다음 전투의 체력 25 회복
+            Current.tokens--; // 현재 탐험 보급표만 차감
+            Current.healed = true; // 같은 방문의 중복 사용 차단
+            Save(); // 보급과 다음 체력의 동시 저장
+            return true; // 실제 구매 성공
+        }
+
         internal static bool LeaveMarket() // 임시 강화 후 마지막 전투 지점
         {
             if (Current?.node != FlightExpeditionNode.Merchant) // 상점을 통한 진행만 허용
@@ -128,7 +178,7 @@ namespace ProjectG // 프로젝트 게임 영역
             return true; // 마지막 구간 선택
         }
 
-        internal static void Resolve(bool cleared) // 승리 또는 실패를 한 지점에 한 번 반영
+        internal static void Resolve(bool cleared, Carry carry) // 승리 또는 실패를 한 지점에 한 번 반영
         {
             if (Current == null) // 이미 처리한 결과
             {
@@ -140,6 +190,8 @@ namespace ProjectG // 프로젝트 게임 영역
                 Current.node = FlightExpeditionNode.Merchant; // 임시 상점으로 이동
                 Current.tokens = 2; // 교전에서 얻은 임시 재화
                 Current.power = 1; // 교전으로 얻는 이번 도전의 자동탄 강화
+                Current.hasCarry = carry != null; // 전투가 실제로 남긴 성장 유무
+                Current.carry = carry; // 다음 노드에서 이어 쓸 완료 상태
                 outcome = "교전 완료 · 보급표 2장과 자동탄 피해 +20%"; // 실제 보상과 간결한 안내
                 Save(); // 같은 교전을 반복 지급하지 않음
             }
@@ -183,14 +235,19 @@ namespace ProjectG // 프로젝트 게임 영역
                 return false; // 잘못된 파일과 잠긴 조종사 제외
             }
 
+            if (!ValidBuild(saved)) // 새 장착 구조와 전투 결과의 유효 범위
+            {
+                return false; // 다른 유효한 사용자의 저장 무변경
+            }
+
             if (saved.node is FlightExpeditionNode.Dock or FlightExpeditionNode.Fork) // 갈림길을 고르기 전 보상 없음
             {
-                return saved.route == 0 && saved.tokens == 0 && saved.power == 0 && !saved.bought; // 첫 항구에서 실제 저장되는 값
+                return saved.route == 0 && saved.tokens == 0 && saved.power == 0 && !saved.bought && !saved.healed && saved.carry == null; // 첫 항구에서 실제 저장되는 값
             }
 
             if (saved.node == FlightExpeditionNode.Battle) // 교전 진입 전의 분기
             {
-                return saved.route == 1 && saved.tokens == 0 && saved.power == 0 && !saved.bought; // 보상을 받기 전의 올바른 상태
+                return saved.route == 1 && saved.tokens == 0 && saved.power == 0 && !saved.bought && !saved.healed && saved.carry == null; // 보상을 받기 전의 올바른 상태
             }
 
             if (saved.node is not (FlightExpeditionNode.Merchant or FlightExpeditionNode.Final) || saved.route is < 1 or > 2) // 실제 보급 및 상점 이후 지점
@@ -200,7 +257,24 @@ namespace ProjectG // 프로젝트 게임 영역
 
             int supply = saved.route == 1 ? 2 : 1; // 선택한 분기의 원래 보급량
             int spent = saved.bought ? 1 : 0; // 단일 구매가 사용하는 수량
-            return saved.tokens == supply - spent && saved.power == supply - 1 + spent; // 구매 및 강화가 일치하는 유효 지점
+            int healed = saved.healed ? 1 : 0; // 회복 상품의 실제 소모
+            return (!saved.healed || saved.carry != null) && saved.tokens >= 0 && saved.tokens == supply - spent - healed && saved.power == supply - 1 + spent; // 구매 및 강화가 일치하는 유효 지점
+        }
+
+        private static bool ValidBuild(Checkpoint saved) // 기존 또는 신규 탐험 스냅샷
+        {
+            bool legacy = (saved.parts?.Length ?? 0) == 0 && (saved.spells?.Length ?? 0) == 0 && (saved.priorities?.Length ?? 0) == 0; // 기존 셋업의 초기 형식
+            bool loadout = saved.parts?.Length == 8 && saved.spells?.Length == 2 && saved.priorities?.Length == 2 && !Array.Exists(saved.priorities, n => n < 0 || n > 2); // 완전한 장착 배열
+            if (!legacy && !loadout) // 일부가 빠진 신규 데이터
+            {
+                return false; // 편성을 추측하거나 저장하지 않음
+            }
+            if (legacy) // 구버전의 빈 배열을 실제 장착 목록과 구분
+            {
+                saved.parts = null; // 기존 세이브의 현재 장비 사용
+            }
+            Carry carry = saved.carry; // 이전 전투가 끝난 경우의 상태
+            return !saved.hasCarry || (carry != null && saved.route == 1 && carry.level is >= 1 and <= 100 && carry.xp >= 0 && carry.xp < 10 + 6 * (carry.level - 1) && carry.maxHealth is > 0 and <= 400 && carry.health > 0 && carry.health <= carry.maxHealth && carry.capacity is >= 0 and <= 300 && carry.shield is >= 0 and <= 5); // 기존 레벨·체력 경계
         }
 
         private static void Save() // 완성된 체크포인트 하나만 쓰기

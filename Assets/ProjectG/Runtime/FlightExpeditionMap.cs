@@ -19,6 +19,9 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private Button close; // 저장하고 출격 준비로
         [SerializeField] private Button abandon; // 이번 탐험 포기
         [SerializeField] private Text abandonLabel; // 포기 확인을 안내할 단추
+        private FlightBroomEquipment gear; // 새 탐험이 저장할 장비
+        private FlightCraftedSpellBook book; // 새 탐험이 저장할 두 마법
+        private Button heal; // 진행에서 사용할 별도 회복 선택
         private FlightBroomPilot selected; // 새로 시작할 경우 실제 준비 조종사
         private bool confirming; // 임시 성장 초기화 전 확인
         private bool loading; // 두 전투 전환 입력의 중복 방지
@@ -26,8 +29,20 @@ namespace ProjectG // 프로젝트 게임 영역
         private static readonly Color VisitedNode = new Color(.43f, .84f, .85f); // 통과한 지점
         private static readonly Color WaitingNode = new Color(.69f, .76f, .86f); // 다음 지점
 
-        internal void Initialize() // 출격 준비 시작과 같이 실제 버튼에 연결
+        internal void Initialize(FlightBroomEquipment equipment, FlightCraftedSpellBook spells) // 출격 준비에서 실제 편성 연결
         {
+            gear = equipment; // 시작할 때 읽을 현재 빗자루
+            book = spells; // 같은 화면에 있는 실제 제작 조합
+            heal = Instantiate(secondary, secondary.transform.parent); // 같은 크기와 글꼴을 쓰는 보급 버튼
+            heal.name = "Heal"; // 탐험 전용 회복 버튼의 하이러키
+            heal.onClick = new Button.ButtonClickedEvent(); // 기존 교전 또는 구매 동작 제거
+            RectTransform rect = (RectTransform)heal.transform; // 상점 회복 버튼 영역
+            rect.anchoredPosition = new Vector2(0f, -231f); // 포기와 닫기 사이의 빈 자리
+            rect.sizeDelta = new Vector2(380f, 52f); // 같은 행의 버튼 높이
+            FlightCraftedUi.FitLabel(heal, 21); // 길이에 맞춘 기존 선명한 폰트
+            heal.GetComponentInChildren<Text>(true).text = "3  회복 +25 · 보급표 1장"; // 체력과 가격을 한 번에 표시
+            heal.onClick.AddListener(Heal); // 임시 회복이 가능한 경우의 동작
+            heal.gameObject.SetActive(false); // 상점 이외의 노드에서 숨김
             primary.onClick.AddListener(Act); // 첫 선택과 같은 단축키의 동작
             secondary.onClick.AddListener(Other); // 두 번째 선택
             close.onClick.AddListener(Close); // 실제 체크포인트를 유지하고 닫기
@@ -64,6 +79,11 @@ namespace ProjectG // 프로젝트 게임 영역
                 Other(); // 해당 경로의 두 번째 선택
             }
 
+            if (key.digit3Key.wasPressedThisFrame && heal.gameObject.activeSelf && heal.interactable) // 회복 선택의 키보드 접근
+            {
+                Heal(); // 마우스와 같은 보급표 회복
+            }
+
             return true; // Enter가 일반 출격을 동시에 시작하지 않도록 처리
         }
 
@@ -83,6 +103,8 @@ namespace ProjectG // 프로젝트 게임 영역
             abandonLabel.text = confirming ? "탐험 포기 확정" : "탐험 포기"; // 실행 전 확인
             secondary.gameObject.SetActive(run != null && node is FlightExpeditionNode.Fork or FlightExpeditionNode.Merchant); // 지점에 따라 선택지 1개 또는 2개
             secondary.interactable = node == FlightExpeditionNode.Fork || run != null && run.tokens > 0 && !run.bought; // 유효한 경로와 단일 구매
+            heal.gameObject.SetActive(node == FlightExpeditionNode.Merchant && run?.carry != null); // 피해를 가진 교전 결과의 상점만 표시
+            heal.interactable = FlightExpedition.CanHeal(); // 회복이 필요한 경우만 선택
             primary.interactable = !loading; // 씬 전환 도중 입력 차단
 
             if (run == null) // 저장과 실제 전투에 처음 참여하기 전
@@ -113,7 +135,10 @@ namespace ProjectG // 프로젝트 게임 영역
             FlightExpedition.Checkpoint run = FlightExpedition.Current; // 현재 선택을 적용할 상태
             if (run == null) // 편성 화면의 조종사로 첫 체크포인트
             {
-                FlightExpedition.StartFrom(selected); // 현재 선택한 조종사의 탐험
+                string[] parts = gear.PresetParts(); // 선택 캐릭터의 출항 빗자루
+                string[] spells = { book.Slot(0)?.Id, book.Slot(1)?.Id }; // 지금 보이는 두 마법 및 빈 슬롯
+                int[] priorities = { book.Priority(0), book.Priority(1) }; // 마법 한도 조정의 유지 순서
+                FlightExpedition.StartFrom(selected, parts, spells, priorities); // 현재 선택한 조종사의 고정된 출항 편성
             }
             else switch (run.node) // 지도 단계마다 실제 동작 분리
             {
@@ -139,6 +164,16 @@ namespace ProjectG // 프로젝트 게임 영역
             Render(); // 저장된 현재 화면 상태
         }
 
+        private void Heal() // 체력과 보급을 확인하는 탐험 상점 구매
+        {
+            if (FlightExpedition.Heal()) // 실제로 다음 전투의 체력 상승
+            {
+                notice.text = $"체력 {FlightExpedition.Current.carry.health}/{FlightExpedition.Current.carry.maxHealth}"; // 현재 복원할 체력
+                FlightAudio.Play(FlightSfx.UiConfirm); // 성공한 구매의 소리
+                Render(); // 같은 상점에서 잔액과 회복 상태 반영
+            }
+        }
+
         private void Other() // 갈림길의 우회 또는 상점의 구매
         {
             confirming = false; // 포기 창에서 다른 행동의 입력
@@ -157,8 +192,14 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Launch() // 저장한 경로로 실제 공중 전투 진입
         {
-            loading = true; // 클릭과 키의 겹치는 같은 프레임 방지
-            FlightSortieChoice.LaunchExpedition(FlightExpedition.Current.pilot); // 보존할 캐릭터와 분리한 전투 모드
+            FlightExpedition.Checkpoint run = FlightExpedition.Current; // 출항 때 고정한 다음 전투 편성
+            if (run.parts != null && (!gear.CanUseExpeditionParts((int)run.pilot, run.parts, out float attack, out string reason) || !book.PreparePreset(run.spells, new string[2], run.priorities, attack, out _, out reason))) // 탐험의 저장 조종사와 현재 보유 검사
+            {
+                notice.text = reason; // 사용 불가 부품과 마법의 구체적인 안내
+                return; // 전에 저장한 체크포인트 유지
+            }
+            loading = true; // 클릭과 키가 겹쳐도 한 번만 전환
+            FlightSortieChoice.LaunchExpedition(run.pilot); // 저장한 출항 조종사의 전투
             SceneManager.LoadSceneAsync(FlightSortieChoice.StageScene); // 본편 마물과 최종 보스의 기존 씬 자산
         }
 

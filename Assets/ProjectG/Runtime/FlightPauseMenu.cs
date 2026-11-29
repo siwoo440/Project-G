@@ -263,6 +263,10 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void ShowWorkshop() // 조립 작업 중 기존 안내 감춤
         {
+            if (encounter != null && encounter.IsExpedition) // 고정 출항 편성의 임시 전투
+            {
+                return; // 영구 장비를 변경하는 공방은 준비에서만 열림
+            }
             controls.SetActive(false); // 조작 설명 패널 전환
             menuButtons.SetActive(false); // 뒤에 비치는 중복 정지 버튼 숨김
             broomWorkshop.Show(); // 현재 장착과 후보 보기
@@ -270,7 +274,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private bool CanEditSpells() // 실제 전투 중의 제작 편집 제한
         {
-            return encounter == null || encounter.IsPreparing || SceneManager.GetActiveScene().name == FlightFirstSortieGuide.SceneName; // 출격 전 준비 또는 독립 연습에서만 허용
+            return encounter == null || (!encounter.IsExpedition && encounter.IsPreparing) || SceneManager.GetActiveScene().name == FlightFirstSortieGuide.SceneName; // 출격 전 준비 또는 독립 연습에서만 허용
         }
 
         private void TryShowSpells() // 실제 상태를 다시 확인한 제작 화면 진입

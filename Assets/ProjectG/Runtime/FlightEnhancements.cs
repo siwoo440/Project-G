@@ -106,6 +106,26 @@ namespace ProjectG // 프로젝트 게임 영역
             }
         }
 
+        internal void CaptureExpedition(FlightExpedition.Carry state) // 이미 획득한 아이템과 중첩 횟수
+        {
+            state.items = (float[])bonuses.Clone(); // 효과별 실수 수치의 독립 배열
+            state.itemCounts = (int[])counts.Clone(); // 남은 강화 가능 횟수 계산용 값
+        }
+
+        internal void RestoreExpedition(FlightExpedition.Carry state) // 다음 전투에서 이전 보너스 읽기
+        {
+            if (state.items?.Length != bonuses.Length || state.itemCounts?.Length != counts.Length) // 이전 저장 또는 손상 배열
+            {
+                return; // 현재 전투의 기본 아이템 값
+            }
+            for (int i = 0; i < bonuses.Length; i++) // 종류별 유효한 아이템 단계
+            {
+                float amount = state.items[i]; // 실제 강화 수치
+                bonuses[i] = float.IsFinite(amount) ? Mathf.Clamp(amount, 0f, 100f) : 0f; // 저장한 수치의 안전한 범위
+                counts[i] = Mathf.Clamp(state.itemCounts[i], 0, 100); // 실제 가능한 중첩의 상위 경계
+            }
+        }
+
         internal float Stored(FlightEnhancementKind kind) // 카드에서 더할 실제 강화량
         {
             return bonuses[(int)kind]; // 공통 상한 이전에 정산한 값

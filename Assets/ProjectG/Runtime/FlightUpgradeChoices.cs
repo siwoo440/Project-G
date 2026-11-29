@@ -127,6 +127,30 @@ namespace ProjectG // 프로젝트 게임 영역
         internal float LumiTurnScale => Rank(Reward.LumiTracking) > 0 ? 1.2f : 1f; // 기획의 기본 회전 속도 강화
         internal bool WeakSecond => Rank(Reward.WeakSecond) > 0; // 리안 약점 적중의 재사용 효과
 
+        internal void CaptureExpedition(FlightExpedition.Carry state) // 현재 전투의 선택 상태 저장
+        {
+            state.cards = (int[])ranks.Clone(); // 공용과 조종사 카드 및 보조 공격
+            state.magic = CraftBook?.CaptureExpeditionGrowth(); // 제작 마법의 공유 임시 강화
+            enhancements?.CaptureExpedition(state); // 드롭으로 얻은 임시 효과
+        }
+
+        internal void RestoreExpedition(FlightExpedition.Carry state) // 다른 전투에서도 유지할 카드
+        {
+            if (state.cards?.Length == ranks.Length && !System.Array.Exists(state.cards, n => n < 0 || n > 3)) // 값과 기존 배열의 구조 검증
+            {
+                foreach (Card card in Core) // 실제 조종사와 카드 범위 검증
+                {
+                    if (card.cap > 0 && (card.pilot == 0 || card.pilot == (int)weapon.ActivePilot + 1)) // 이 캐릭터의 영구 규칙
+                    {
+                        ranks[(int)card.reward] = Mathf.Min(card.cap, state.cards[(int)card.reward]); // 실제 카드 한도 적용
+                    }
+                }
+            }
+            CraftBook?.RestoreExpeditionGrowth(state.magic); // 제작 마법 강화 복원
+            enhancements?.RestoreExpedition(state); // 저장된 임시 강화의 현재 전투 효과
+            RefreshCommonSkill(); // 복원한 공용 카드의 현재 스킬 아이콘
+        }
+
         internal float ItemSharedCardBonus(FlightEnhancementKind kind) // 드롭의 공통 상한에서 이미 사용한 카드 수치
         {
             return kind switch // 실제로 아이템과 같은 수치를 높이는 카드

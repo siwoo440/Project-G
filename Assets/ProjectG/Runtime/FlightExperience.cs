@@ -65,6 +65,27 @@ namespace ProjectG // 프로젝트 게임 영역
             ShowProgress(); // 기존 LV·XP 게이지 초기화
         }
 
+        internal FlightExpedition.Carry CaptureExpedition() // 그 전투의 입체 이동과 분리한 저장
+        {
+            var state = new FlightExpedition.Carry { level = level, xp = experience }; // 출격에서 누적한 경험치
+            pilot.CaptureExpedition(state); // 체력과 보호막 상태
+            upgrades?.CaptureExpedition(state); // 공용 카드·아이템과 제작 강화
+            return state; // 실제 완료 노드에서 쓰는 스냅샷
+        }
+
+        internal void RestoreExpedition(FlightExpedition.Carry state) // 앞 전투를 마친 탐험의 성장
+        {
+            if (state == null) // 처음 또는 구버전 체크포인트
+            {
+                return; // 이전 탐험과 같은 초기 전투
+            }
+            level = state.level; // 마지막으로 끝낸 지점의 레벨
+            experience = state.xp; // 레벨 안에서 남은 경험치
+            pilot.RestoreExpedition(state); // 이전 전투에서 이어진 체력과 보호막
+            upgrades?.RestoreExpedition(state); // 카드·공격과 아이템 효과 복원
+            ShowProgress(); // 실제 전투 HUD의 레벨과 경험치에 반영
+        }
+
         private void Spawn(FlightEnemy enemy) // 마물의 처치 좌표로 3D 조각 생성
         {
             int reward = enemy.ExperienceReward; // 실제 처치 경험치

@@ -155,7 +155,11 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 ResetSurvey(); // 첫 관측 위치 준비
             }
-            if (Mode != FlightSortieMode.Story) // 별도 도전의 규칙대로 성장
+            if (IsExpedition) // 정상 본편의 영구 보상과 별개인 임시 성장
+            {
+                experience.RestoreExpedition(FlightExpedition.Current.carry); // 앞 전투 결과의 체력과 레벨 및 카드
+            }
+            else if (Mode != FlightSortieMode.Story) // 별도 도전의 규칙대로 성장
             {
                 experience.enabled = false; // 레벨업과 경험치 조각 제외
                 drops.enabled = false; // 중간 보스의 본편 강화 아이템 제외
@@ -278,6 +282,10 @@ namespace ProjectG // 프로젝트 게임 영역
             if (ChapterMission == 1) // 항로 조사 재출격
             {
                 ResetSurvey(); // 초기 자세에서 관측 위치와 진척 복원
+            }
+            if (IsExpedition) // 진행 중인 노드를 같은 상태에서 다시 시작
+            {
+                experience.RestoreExpedition(FlightExpedition.Current?.carry); // 직전 완료 노드의 상태 복구
             }
             if (openingEnemy != null) // 저장된 시작 표적
             {

@@ -129,7 +129,14 @@ namespace ProjectG // 프로젝트 게임 영역
             weapons.SelectPilot(selected); // 캐릭터 능력과 장비에 실제 선택 연결
             if (encounter != null && encounter.IsExpedition) // 본편 외 탐험 지점의 진행
             {
-                weapons.ExpeditionDamageScale = 1f + 0.2f * FlightExpedition.Current.power; // 임시 성장의 실제 자동탄 피해
+                FlightExpedition.Checkpoint checkpoint = FlightExpedition.Current; // 이번 탐험의 출항 장착과 기존 강화
+                FlightBroomEquipment gear = weapons.GetComponent<FlightBroomEquipment>(); // 실제 활성 조종사의 장비
+                FlightCraftedSpellBook book = hud.GetComponent<FlightCraftedSpellBook>(); // 현재 조종사의 두 마법 편성
+                if (checkpoint.parts != null && gear.CanApplyPreset((int)selected, checkpoint.parts, out float attack, out _) && book.ApplyExpeditionMagic(checkpoint.spells, checkpoint.priorities, attack)) // 두 편성을 먼저 실제로 검증
+                {
+                    gear.ApplyExpeditionParts((int)selected, checkpoint.parts); // 영구 장착을 수정하지 않는 이번 부위 선택
+                }
+                weapons.ExpeditionDamageScale = 1f + 0.2f * checkpoint.power; // 임시 성장의 실제 자동탄 피해
             }
             hud.SetPilot(weapons); // 처음부터 선택한 캐릭터의 전투 HUD
         }

@@ -8,7 +8,9 @@ namespace ProjectG // 프로젝트 게임 영역
         BossRush, // 두 보스 연속 도전
         Expedition, // 탐험에서 고른 현재 전투
         ChapterRecon, // 제1장 항로 흔적 조사
-        ChapterDefense // 제1장 관측소 방어
+        ChapterDefense, // 제1장 관측소 방어
+        PracticeMidBoss, // 점수 기록과 분리한 중간 보스 훈련
+        PracticeFinalBoss // 점수 기록과 분리한 최종 보스 훈련
     }
 
     internal static class FlightSortieChoice // 메인·준비·전투 사이의 캐릭터 선택
@@ -80,6 +82,22 @@ namespace ProjectG // 프로젝트 게임 영역
             pending = selected; // 전투에서 사용하는 조종사
             PendingMode = FlightSortieMode.BossRush; // 씬의 별도 웨이브 묶음 사용
             ViaVillage = false; // 현재 조합을 실전에 전달하고 준비는 닫음
+        }
+
+        internal static bool IsBossPractice(FlightSortieMode mode) // 보스별 연습 모드 확인
+        {
+            return mode == FlightSortieMode.PracticeMidBoss || mode == FlightSortieMode.PracticeFinalBoss; // 훈련 버튼으로 선택할 두 상대
+        }
+
+        internal static string BossPracticeName(FlightSortieMode mode) // 선택한 보스 훈련의 결과 제목
+        {
+            return mode == FlightSortieMode.PracticeMidBoss ? "중간 보스 연습" : "최종 보스 연습"; // 해당 상대 이름과 훈련 상태
+        }
+
+        internal static void LaunchBossPractice(FlightBroomPilot selected, FlightSortieMode mode) // 선택한 보스의 독립 훈련 시작
+        {
+            pending = selected; // 전투와 훈련 복귀에서 유지할 조종사
+            PendingMode = mode; // 실제 장면에서 사용할 보스와 기록 범위
         }
 
         internal static void LaunchExpedition(FlightBroomPilot selected) // 탐험의 저장된 조합으로 전투

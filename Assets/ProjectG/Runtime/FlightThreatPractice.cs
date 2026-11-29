@@ -23,6 +23,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private Quaternion spawnRotation; // 씬에 배치한 최초 진행 방향
         private float nextTrial; // 다음 연습 적탄 발사 시각
         private bool active; // 연습 탄막 토글 여부
+        private bool menuControlled; // 자유 훈련 메뉴에서만 탄막 설정
         private bool offset; // 명중탄과 그레이즈 후보의 교대
 
         private void Start() // 씬의 초기 출격 설정
@@ -33,7 +34,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Update() // 훈련 키와 적탄 처리
         {
-            Keyboard keyboard = Keyboard.current; // 현재 키보드
+            Keyboard keyboard = menuControlled ? null : Keyboard.current; // 메뉴 훈련과 개발용 숫자 키 분리
             if (!allowPractice || Time.timeScale == 0f) // 정식 항로와 레벨업 선택 중 연습 입력 제외
             {
                 return; // 연습 패턴과 발사 중지
@@ -52,6 +53,11 @@ namespace ProjectG // 프로젝트 게임 영역
                 EmitCurrentPattern(); // 원래 시험과 실제 한 번 훈련에 사용하는 발사
                 nextTrial = Time.time + (pattern == FlightThreatPattern.Spiral ? 0.32f : 1.8f); // 나선이 이어질 간격
             }
+        }
+
+        internal void UseTrainingMenu() // 자유 훈련에서 설정을 메뉴로 제한
+        {
+            menuControlled = true; // 별도 개발용 탄막 토글 차단
         }
 
         internal void ConfigureTrainingPattern(FlightThreatPattern selection, bool repeat) // 자유 훈련에서 선택한 실제 패턴

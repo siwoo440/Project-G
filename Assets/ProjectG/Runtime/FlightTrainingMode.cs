@@ -11,7 +11,17 @@ namespace ProjectG // 프로젝트 게임 영역
     {
         private enum Trial // 볼 수 있는 연습 항목 순서
         {
-            Free, Target, Aimed, Fan, Ring, Spiral, Routes // 자유 비행과 다섯 종류의 전투 외에 적 경로
+            Free, // 자유 비행
+            Target, // 정지 표적
+            Aimed, // 조준 탄막
+            Fan, // 부채꼴 탄막
+            Ring, // 고리 탄막
+            Spiral, // 나선 탄막
+            Routes, // 세 마물의 비행 경로
+            MovingTarget, // 좌우 이동 표적
+            TargetGroup, // 높이와 깊이가 다른 표적 세 개
+            MidBoss, // 실제 중간 보스 단독 훈련
+            FinalBoss // 실제 최종 보스 단독 훈련
         }
 
         [SerializeField] private GameObject panel; // 마우스와 키를 받는 시험 메뉴
@@ -36,6 +46,13 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private GameObject sandboxTargets; // 자유 시험용 일반 표적 그룹
         [SerializeField] private FlightExperience experience; // 모드에서 정지할 경험치 공급자
         [SerializeField] private FlightEnhancements enhancements; // 모드에서 정지할 강화 공급자
+        private const float MovingTargetRange = 4f; // 좌우 이동 표적의 시험 폭
+        private const float MovingTargetSpeed = 1.65f; // 좌우 이동 표적의 시험 속도
+        private const int GroupTargetCount = 3; // 다중 표적의 시험 개수
+        private FlightEnemy[] groupTargets; // 여러 번 쓰는 다중 표적
+        private Vector3 targetOrigin; // 이동 표적의 가운데 지점
+        private Vector3 targetRight; // 시작 조준점의 가로 방향
+        private float targetDeployedAt; // 이동 표적의 시작 시각
         private static FlightBroomPilot? requested; // 다음 씬에 한 번 전달할 캐릭터
         private static string requestedMagicId; // 저장하지 않은 제작 연습 요청
         private static string returnedDraftId; // 편집 화면에 복원할 조합
@@ -133,12 +150,20 @@ namespace ProjectG // 프로젝트 게임 영역
             requestedMagicId = null; // 사용한 연습 요청 제거
             experience.enabled = false; // 이 모드에서 경험치 조각과 성장 카드 공급 중단
             enhancements.enabled = false; // 강화 아이템의 훈련 보상 공급 중단
+            practice.UseTrainingMenu(); // 단독 훈련에서는 메뉴의 탄막 선택 사용
+            encounter.UseTrainingMenu(); // 단독 훈련에서는 메뉴의 마물 선택 사용
             weapon.SelectPilot(pilot); // 칸에 맞는 실제 스킬과 자동탄
             hud.SetPilot(weapon); // 선택한 조종사의 스킬 이미지와 표시
-            for (int index = 0; index < choices.Length; index++) // 씬에 있는 일곱 선택지 연결
+            for (int index = 0; index < choices.Length; index++) // 씬에 있는 훈련 선택지 연결
             {
                 Trial trial = (Trial)index; // 해당 버튼과 연습 유형
-                choices[index].onClick.AddListener(() => StartTrial(trial)); // 실제 전투 연습 시작
+                Button choice = choices[index]; // 씬에서 편집한 선택 버튼
+                bool boss = trial == Trial.MidBoss || trial == Trial.FinalBoss; // 다른 씬에서 시작할 연습 유형
+                if (boss && trainingDraftId != null) // 편집 중인 마법은 현재 훈련 씬에서 유지
+                {
+                    choice.interactable = false; // 장착 편성을 쓰는 보스 전투 선택 제한
+                }
+                choice.onClick.AddListener(() => ChooseTrial(trial)); // 실제 연습으로 전달
             }
             resetButton.onClick.AddListener(() => StartTrial(current)); // 이 연습의 자원·적탄·타이머를 처음부터
             repeatButton.onClick.AddListener(ToggleRepeat); // 재생 횟수 조작
@@ -172,13 +197,26 @@ namespace ProjectG // 프로젝트 게임 영역
                 Open(); // 실제 입력을 받아 다시 설정
                 return; // 시간 정지와 같은 프레임의 훈련 실행 제외
             }
-            if (!runRepeat || !flight.CanFly || Time.time < nextRound) // 반복 선택, 생존과 휴식 시간
+            if (!flight.CanFly) // 실제로 조종할 수 없는 상태
             {
-                return; // 종료됐거나 아직 바꾸지 않는 타이밍
+                return; // 표적 이동과 반복 중지
             }
-            if (current == Trial.Target && !target.gameObject.activeSelf) // 실제 표적을 격파한 경우
+            if (current == Trial.MovingTarget && target.gameObject.activeSelf) // 이동 표적이 남아 있는 라운드
+            {
+                float age = Time.time - targetDeployedAt; // 이동 표적의 라운드 시간
+                target.transform.position = targetOrigin + targetRight * (Mathf.Sin(age * MovingTargetSpeed) * MovingTargetRange); // 시작 조준점 좌우의 입체 이동
+            }
+            if (!runRepeat || Time.time < nextRound) // 반복 선택과 최소 대기
+            {
+                return; // 한 번 훈련이나 아직 같은 라운드
+            }
+            if ((current == Trial.Target || current == Trial.MovingTarget) && !target.gameObject.activeSelf) // 단일 표적을 격파한 경우
             {
                 DeployTarget(); // 정면에 다시 출현
+            }
+            else if (current == Trial.TargetGroup && encounter.ActiveEnemyCount == 0) // 다중 표적을 모두 격파한 경우
+            {
+                DeployGroup(); // 세 표적을 함께 다시 출현
             }
             else if (current == Trial.Routes && encounter.ActiveEnemyCount == 0) // 세 경로 마물이 이탈 또는 파괴
             {
@@ -233,17 +271,46 @@ namespace ProjectG // 프로젝트 게임 영역
             return true; // 같은 행동에 두 번 초기화하지 않음
         }
 
+        private void ChooseTrial(Trial trial) // 현재 장면의 훈련 또는 보스 연습 선택
+        {
+            if (!active) // 이미 연습 씬을 나가는 상태
+            {
+                return; // 같은 프레임의 중복 선택 차단
+            }
+            if (trial == Trial.MidBoss || trial == Trial.FinalBoss) // 실제 외곽 항로의 보스 선택
+            {
+                if (trainingDraftId != null) // 제작 화면에서 연 미저장 조합
+                {
+                    return; // 현재 조합의 시험 화면 유지
+                }
+                Close(); // 설정에서 소유한 정지 상태 해제
+                active = false; // 씬 전환 요청 한 번만 실행
+                FlightSortieMode mode = trial == Trial.MidBoss ? FlightSortieMode.PracticeMidBoss : FlightSortieMode.PracticeFinalBoss; // 선택한 실제 보스
+                FlightSortieChoice.LaunchBossPractice(weapon.ActivePilot, mode); // 조종사와 훈련 모드 전달
+                SceneManager.LoadSceneAsync(FlightSortieChoice.StageScene); // 보스를 배치한 전투 씬
+                return; // 현재 씬의 연습 시작 생략
+            }
+            StartTrial(trial); // 비행·표적·탄막·마물 경로 훈련
+        }
+
         private void StartTrial(Trial trial) // 실제 시간과 판정을 초기화하고 선택한 훈련 적용
         {
             FlightAudio.Play(FlightSfx.UiConfirm); // 실제 연습 선택 버튼
             current = trial; // 새로 시작할 선택
             nextRound = Time.time; // 이전 연습에서 남은 재등장 시간을 제거
             runRepeat = repeat; // 이번 연습에 사용할 반복 조건 확정
-            Close(); // 활성 조준과 비행 재개
+            if (IsConfiguring) // 훈련 메뉴가 시간과 조작을 소유한 상태
+            {
+                Close(); // 메뉴가 멈춘 자원만 복원
+            }
             ClearTrial(); // 적·자원·시계·조작의 실제 원상복구
-            if (trial == Trial.Target) // 조준 표적
+            if (trial == Trial.Target || trial == Trial.MovingTarget) // 정지 또는 이동 조준 표적
             {
                 DeployTarget(); // 실제 적중과 체력 판정
+            }
+            else if (trial == Trial.TargetGroup) // 높이와 거리가 다른 여러 표적
+            {
+                DeployGroup(); // 실제 피해를 받는 세 표적
             }
             else if (trial == Trial.Routes) // 세 유형 경로
             {
@@ -258,18 +325,54 @@ namespace ProjectG // 프로젝트 게임 영역
         private void ClearTrial() // 기존 연습용 초기화를 공유
         {
             practice.RestartRun(); // 기체와 탄막, 성장·드롭 초기화
+            encounter.SetTrainingTargets(null); // 앞 라운드의 다중 표적 레이더 해제
             encounter.RestartTrial(); // 정식 출격과 분리된 연습의 현재 웨이브만 재설정
             skills.ResetRun(); // 마력과 필살기 에너지 복구
             deck.ResetRun(); // 좌우 카드의 초기 조합과 순서
             sandboxTargets.SetActive(false); // 정식 자유 훈련에서 기본 디버그 표적 숨김
             target.gameObject.SetActive(false); // 표적을 고른 모드에서만 표시
+            if (groupTargets != null) // 여러 표적을 이미 만든 독립 훈련
+            {
+                for (int index = 1; index < groupTargets.Length; index++) // 원본 이외에 만든 표적 순회
+                {
+                    groupTargets[index].gameObject.SetActive(false); // 이전 라운드의 추가 표적과 판정 정리
+                }
+            }
         }
 
         private void DeployTarget() // 조준점 전방의 일반 마물 표적
         {
-            target.transform.position = view.GetAttackRay().GetPoint(26f); // 플레이어가 실제 바라보는 현재 위치
+            targetOrigin = view.GetAttackRay().GetPoint(26f); // 시작 순간의 실제 조준점
+            targetRight = view.transform.right; // 이동이 기준으로 삼는 화면 가로 방향
+            targetDeployedAt = Time.time; // 현재 라운드 시작 시각
+            target.transform.position = targetOrigin; // 표적을 처음 놓는 위치
             target.gameObject.SetActive(true); // 현재 체력을 복구한 시험 표적
             nextRound = Time.time + 1.3f; // 바로 처치해도 새 표적의 짧은 대기
+        }
+
+        private void DeployGroup() // 서로 다른 거리에 등장하는 시험 표적
+        {
+            if (groupTargets == null) // 첫 다중 표적 훈련 시 한 번만 생성
+            {
+                groupTargets = new FlightEnemy[GroupTargetCount]; // 정해진 시험 표적 수
+                groupTargets[0] = target; // 기존 표적의 체력과 약점 재사용
+                for (int index = 1; index < groupTargets.Length; index++) // 나머지 표적의 초기 배치
+                {
+                    groupTargets[index] = Instantiate(target, target.transform.parent); // 같은 씬의 실제 피격 가능한 표적
+                    groupTargets[index].name = $"TrainingTarget{index + 1}"; // 하이러키에서 구분되는 시험 표적
+                }
+            }
+            Ray aim = view.GetAttackRay(); // 시작 때 조준하는 방향
+            Transform cameraPose = view.transform; // 표적 배치의 화면 가로·세로 기준
+            for (int index = 0; index < groupTargets.Length; index++) // 각 표적을 깊이와 높이에 맞춰 배치
+            {
+                float side = index - 1f; // 가운데를 기준으로 한 왼쪽과 오른쪽
+                Vector3 position = aim.GetPoint(26f + side * 3f) + cameraPose.right * (side * 4.5f) + cameraPose.up * (side * 1.35f); // 다른 조준이 필요한 입체 위치
+                groupTargets[index].transform.position = position; // 실제 표적과 판정의 공통 세계 좌표
+                groupTargets[index].gameObject.SetActive(true); // 체력을 새로 복구한 표적 활성화
+            }
+            encounter.SetTrainingTargets(groupTargets); // 세 표적의 레이더 좌표 동기화
+            nextRound = Time.time + 1.3f; // 빠르게 처치했을 때의 최소 라운드 간격
         }
 
         private void ReturnToBriefing() // 실제 조종사를 전달하고 같은 준비로 돌아가기

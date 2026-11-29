@@ -61,14 +61,14 @@ namespace ProjectG // 프로젝트 게임 영역
             }
 
             FlightAudio.ShowResult(report.Cleared); // 실제 클리어와 실패의 다른 결과곡
-            if (!report.BossRush && report.ChapterMission == 0) // 프롤로그 결과의 실제 사건 기록
+            if (!report.BossRush && !report.IsBossPractice && report.ChapterMission == 0) // 프롤로그 결과의 실제 사건 기록
             {
                 incident?.ShowResult(report.Cleared); // 같은 작전 기록에 현재 결과만 표시
             }
-            string mode = report.BossRush ? "보스 러시" : report.ChapterMission != 0 ? $"제1장 1-{report.ChapterMission}" : "출격"; // 완료한 모드 이름
+            string mode = report.IsBossPractice ? FlightSortieChoice.BossPracticeName(report.PracticeMode) : report.BossRush ? "보스 러시" : report.ChapterMission != 0 ? $"제1장 1-{report.ChapterMission}" : "출격"; // 완료한 모드 이름
             string route = report.ChapterMission == 1 ? "항로 흔적 조사" : report.ChapterMission == 2 ? "관측소 방어" : "하늘섬 외곽 항로"; // 임무 위치와 목표
             outcome.text = $"{mode} {(report.Cleared ? "완료" : "실패")}"; // 실제 최종 결과 구분
-            pilotName.text = $"{FlightPilotRoster.Name(report.Pilot)}  ·  {(report.BossRush ? "보스 러시" : route)}"; // 종료한 조종사와 모드
+            pilotName.text = $"{FlightPilotRoster.Name(report.Pilot)}  ·  {(report.BossRush || report.IsBossPractice ? mode : route)}"; // 종료한 조종사와 모드
             combatTime.text = report.BossRush ? FlightBossRushRecords.Format(Mathf.RoundToInt(report.CombatSeconds * 100f)) : FormatTime(report.CombatSeconds); // 보스 기록 초 아래 두 자리
             totalTime.text = FormatTime(report.TotalSeconds); // 정지 시간을 포함한 분과 초
             score.text = report.Score.ToString("N0"); // 실제 게임 점수
@@ -79,9 +79,14 @@ namespace ProjectG // 프로젝트 게임 영역
             string firstTask = receipt?.FirstTask == true ? "   ·   첫 과제 완료" : string.Empty; // 이번 출격에서만 지급한 증표의 이유
             rewards.text = receipt != null ? $"숙련도 +{receipt.Mastery}   ·   조율의 증표 +{receipt.Marks}{firstTask}" // 조종사 보상과 증표
                 : FlightProgress.Current.Error ?? "전투 참여 보상 없음"; // 실패한 저장 또는 참여 전 종료
-            if (report.BossRush) // 영구 보상 대신 조종사별 도전 기록 표시
+            if (report.BossRush) // 조종사별 연속 보스 도전 기록 표시
             {
                 rewards.text = report.BestTime == 0 ? "최고 기록 없음" : $"{(report.NewRecord ? "신기록" : "최고 기록")}  {FlightBossRushRecords.Format(report.BestTime)}"; // 성공 기록의 동일한 시간 단위
+            }
+            if (report.IsBossPractice) // 보스별 훈련의 결과와 복귀 안내
+            {
+                rewards.text = "자유 훈련 · 보상과 최고 기록 없음"; // 훈련 정산의 실제 적용 범위
+                title.GetComponentInChildren<Text>().text = "훈련 선택"; // 같은 훈련 메뉴로 돌아가는 단추
             }
             if (report.ChapterMission != 0) // 본편 참여 보상과 구분한 제1장 결과
             {
@@ -236,7 +241,11 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 직접 열었을 때는 메인 이동만 가능
             }
             moving = true; // 클릭과 Enter 중복 취소
-            if (report.BossRush) // 재도전 때 동일한 모드 보존
+            if (report.IsBossPractice) // 재훈련 때 같은 보스 선택
+            {
+                FlightSortieChoice.LaunchBossPractice(report.Pilot, report.PracticeMode); // 선택한 조종사와 단독 연습 모드 전달
+            }
+            else if (report.BossRush) // 재도전 때 동일한 모드 보존
             {
                 FlightSortieChoice.LaunchBossRush(report.Pilot); // 저장된 본편 이어서하기를 유지한 재도전
             }
@@ -262,6 +271,12 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 부드러운 한 번의 씬 이동
             }
             moving = true; // 다른 버튼과 확인 키 차단
+            if (report != null && report.IsBossPractice) // 보스 연습의 결과에서 훈련 항목 변경
+            {
+                FlightTrainingMode.Request(report.Pilot); // 도전한 조종사로 자유 훈련 복귀
+                SceneManager.LoadSceneAsync(FlightFirstSortieGuide.SceneName); // F4 훈련 선택 창 열기
+                return; // 연습 결과에서 같은 메뉴로 복귀
+            }
             SceneManager.LoadSceneAsync(FlightTitleMenu.SceneName); // 타이틀로 이동
         }
     }

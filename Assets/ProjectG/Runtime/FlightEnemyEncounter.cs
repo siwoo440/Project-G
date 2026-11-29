@@ -29,6 +29,8 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private FlightEnhancements drops; // 따로 지급하는 일반 항로의 아이템
         private Vector3 openingPosition; // 재출격할 때 첫 적이 나타날 위치
         private Quaternion openingRotation; // 첫 적의 원래 비행 방향
+        private FlightEnemy[] trainingTargets; // 자유 훈련에서 표시할 다중 표적
+        private bool menuControlled; // 독립 훈련에서는 메뉴로 웨이브 선택
         private bool stopped; // 완료·실패·포기 뒤의 시간 고정 상태
         private FlightStageBoss activeBoss; // 현재 보스 전투와 격파 알림 대상
         private float phaseStartedAt; // 보스 격파 뒤 후속 일정의 기준 시각
@@ -49,6 +51,7 @@ namespace ProjectG // 프로젝트 게임 영역
         public bool IsMidBossActive => activeBoss is FlightMidBoss; // 웨이브 HUD의 중간 보스 표시
         public bool IsFinalBossActive => activeBoss is FlightFinalBoss; // 전용 HUD의 최종 보스 표시
         public bool IsBossRush => Mode == FlightSortieMode.BossRush; // 출격 시 결정한 연속 보스 모드
+        public bool IsBossPractice => FlightSortieChoice.IsBossPractice(Mode); // 본편 정산과 기록에서 분리한 단독 훈련
         public bool IsExpedition => Mode == FlightSortieMode.Expedition; // 지도에서 들어간 탐험 전투
         public int ChapterMission => Mode == FlightSortieMode.ChapterRecon ? 1 : Mode == FlightSortieMode.ChapterDefense ? 2 : 0; // 지정 임무 번호
         internal bool ChapterStopped => stopped; // 제1장 전투 종료 여부
@@ -64,7 +67,19 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 if (HasOpeningTarget) // 시작 시험 표적
                 {
-                    return openingEnemy != null && openingEnemy.gameObject.activeInHierarchy ? 1 : 0; // 처치 후 실제 표시
+                    if (trainingTargets == null) // 원래 시작 표적 한 개
+                    {
+                        return openingEnemy != null && openingEnemy.gameObject.activeInHierarchy ? 1 : 0; // 현재 살아 있는 원래 표적
+                    }
+                    int targetCount = 0; // 자유 훈련에서 살아 있는 표적 수
+                    foreach (FlightEnemy member in trainingTargets) // 레이더에 등록한 현재 표적
+                    {
+                        if (member != null && member.gameObject.activeInHierarchy) // 현재 활성화한 실제 피격 표적
+                        {
+                            targetCount++; // 남은 훈련 표적 누계
+                        }
+                    }
+                    return targetCount; // 반복을 결정할 훈련 표적 수
                 }
 
                 int count = activeBoss != null ? 1 : 0; // 보스를 포함한 활성 개체 누계
@@ -84,6 +99,17 @@ namespace ProjectG // 프로젝트 게임 영역
             positions.Clear(); // 이전 웨이브의 표시 제거
             if (HasOpeningTarget) // 시험 전투의 실제 표적
             {
+                if (trainingTargets != null) // 여러 표적을 선택한 자유 훈련
+                {
+                    foreach (FlightEnemy member in trainingTargets) // 정식 레이더와 같은 실제 표적 좌표
+                    {
+                        if (member != null && member.gameObject.activeInHierarchy) // 아직 격파하지 않은 표적
+                        {
+                            positions.Add(member.transform.position); // 해당 표적의 현재 위치
+                        }
+                    }
+                    return; // 다중 훈련 중 원래 단일 표시 중복 방지
+                }
                 if (openingEnemy != null && openingEnemy.gameObject.activeInHierarchy) // 처치 전에만 표시
                 {
                     positions.Add(openingEnemy.transform.position); // 시작 표적의 현재 월드 좌표
@@ -144,6 +170,13 @@ namespace ProjectG // 프로젝트 게임 영역
                 Mode = requested; // 두 보스 직행 규칙
                 stageWaves = bossRushWaves; // 보스 러시 전용 배열
             }
+            else if (FlightSortieChoice.IsBossPractice(requested)) // 자유 훈련에서 고른 실제 보스
+            {
+                Mode = requested; // 보스가 누락된 장면에서도 본편으로 진입하지 않는 훈련 모드
+                bool middle = requested == FlightSortieMode.PracticeMidBoss; // 중간 또는 최종 보스 선택
+                StageWave bossWave = System.Array.Find(bossRushWaves, wave => wave != null && (middle ? wave.boss is FlightMidBoss : wave.boss is FlightFinalBoss)); // 같은 출현점과 공격을 가진 실제 보스
+                stageWaves = bossWave == null ? System.Array.Empty<StageWave>() : new[] { bossWave }; // 선택한 보스 한 마리의 독립 일정
+            }
             else if (requested == FlightSortieMode.ChapterRecon && IsStage && FlightProgress.Current.CanStartChapter(1)) // 실제 해금된 항로 조사
             {
                 Mode = requested; // 다른 모드의 웨이브와 분리
@@ -190,11 +223,21 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 중단 상태의 시험 시작 차단
             }
             ElapsedSeconds += Time.deltaTime; // 출격 경과 시간 누적
-            Keyboard keyboard = Keyboard.current; // 현재 입력 장치
+            Keyboard keyboard = menuControlled ? null : Keyboard.current; // 메뉴 훈련과 기본 시험 단축키 분리
             if (keyboard != null && bindings.Pressed(keyboard, FlightAction.Wave)) // 설정한 시험 웨이브 시작
             {
                 StartTrial(); // 실제 출현 위치와 체력 복구
             }
+        }
+
+        internal void UseTrainingMenu() // 자유 훈련 메뉴만 경로 선택 권한 확보
+        {
+            menuControlled = true; // 개발용 웨이브 단축키 차단
+        }
+
+        internal void SetTrainingTargets(FlightEnemy[] targets) // 다중 훈련의 실제 레이더 연결
+        {
+            trainingTargets = targets; // 현재 훈련 메뉴가 고른 표적 배열
         }
 
         public void StartTrial() // 실제 마물 출현 동작
@@ -403,7 +446,7 @@ namespace ProjectG // 프로젝트 게임 영역
                 StopStage(); // 잔여 탄막과 시간 종료
                 return; // 일반 항로의 후속 웨이브 제외
             }
-            if (enemy.LootTier == FlightLootTier.FinalBoss) // 마지막 관문을 실제로 격파한 경우
+            if (IsBossPractice || enemy.LootTier == FlightLootTier.FinalBoss) // 단독 훈련 상대 또는 마지막 관문 격파
             {
                 rewardFinalBoss = Mode == FlightSortieMode.Story && sortieId != null; // 실제 본편 참여의 최종 보스 지급 조건
                 IsStageComplete = true; // 출격 성공과 전투·전체 시각 확정

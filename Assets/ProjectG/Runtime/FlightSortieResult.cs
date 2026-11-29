@@ -61,12 +61,14 @@ namespace ProjectG // 프로젝트 게임 영역
             }
 
             FlightAudio.ShowResult(report.Cleared); // 실제 클리어와 실패의 다른 결과곡
-            if (!report.BossRush) // 일반 항로의 실제 작전 결과만 보관
+            if (!report.BossRush && report.ChapterMission == 0) // 프롤로그 결과의 실제 사건 기록
             {
                 incident?.ShowResult(report.Cleared); // 같은 작전 기록에 현재 결과만 표시
             }
-            outcome.text = $"{(report.BossRush ? "보스 러시" : "출격")} {(report.Cleared ? "완료" : "실패")}"; // 실제 최종 결과 구분
-            pilotName.text = $"{FlightPilotRoster.Name(report.Pilot)}  ·  {(report.BossRush ? "보스 러시" : "하늘섬 외곽 항로")}"; // 종료한 조종사와 모드
+            string mode = report.BossRush ? "보스 러시" : report.ChapterMission != 0 ? $"제1장 1-{report.ChapterMission}" : "출격"; // 완료한 모드 이름
+            string route = report.ChapterMission == 1 ? "항로 흔적 조사" : report.ChapterMission == 2 ? "관측소 방어" : "하늘섬 외곽 항로"; // 임무 위치와 목표
+            outcome.text = $"{mode} {(report.Cleared ? "완료" : "실패")}"; // 실제 최종 결과 구분
+            pilotName.text = $"{FlightPilotRoster.Name(report.Pilot)}  ·  {(report.BossRush ? "보스 러시" : route)}"; // 종료한 조종사와 모드
             combatTime.text = report.BossRush ? FlightBossRushRecords.Format(Mathf.RoundToInt(report.CombatSeconds * 100f)) : FormatTime(report.CombatSeconds); // 보스 기록 초 아래 두 자리
             totalTime.text = FormatTime(report.TotalSeconds); // 정지 시간을 포함한 분과 초
             score.text = report.Score.ToString("N0"); // 실제 게임 점수
@@ -81,9 +83,53 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 rewards.text = report.BestTime == 0 ? "최고 기록 없음" : $"{(report.NewRecord ? "신기록" : "최고 기록")}  {FlightBossRushRecords.Format(report.BestTime)}"; // 성공 기록의 동일한 시간 단위
             }
+            if (report.ChapterMission != 0) // 본편 참여 보상과 구분한 제1장 결과
+            {
+                rewards.text = ChapterResult(report); // 진행 저장과 다음 임무 안내
+                if (report.ChapterMission == 1 && report.ChapterSaved) // 저장된 첫 임무의 다음 단계
+                {
+                    ShowNextChapterButton(); // 결과에서 바로 방어 임무로 연결
+                }
+            }
             crystals?.Show(receipt?.Crystals, true); // 실제 확정한 출격 결정 증가량
             gold?.Show(receipt?.Gold, true); // 실제 확정한 출격 골드 증가량
             ShowBroomRewards(receipt?.BroomRewards); // 정산에서 실제로 저장한 개별 부품
+        }
+
+        private void ShowNextChapterButton() // 다음 임무의 실제 출격 버튼
+        {
+            Button next = Instantiate(retry, retry.transform.parent); // 기존 결과 버튼의 색과 글꼴
+            next.name = "NextChapterMission"; // 다음 임무 버튼의 하이러키 이름
+            next.onClick = new Button.ButtonClickedEvent(); // 재출격 이벤트 복사 방지
+            RectTransform rect = (RectTransform)next.transform; // 결과 가운데의 빈 재화 줄
+            rect.anchoredPosition = new Vector2(0f, -193f); // 결과 문구와 기존 버튼 사이
+            rect.sizeDelta = new Vector2(220f, 44f); // 한국어 라벨의 읽기 영역
+            FlightCraftedUi.FitLabel(next, 21); // 줄 잘림 방지
+            next.GetComponentInChildren<Text>().text = "1-2 관측소 방어"; // 실제 이어지는 임무 이름
+            next.onClick.AddListener(LaunchNextChapter); // 같은 조종사로 선택 실행
+        }
+
+        private void LaunchNextChapter() // 확인된 관측소 방어 임무로 전환
+        {
+            if (moving || !FlightSortieChoice.LaunchChapter(report.Pilot, 2)) // 진행 저장과 중복 전환 검사
+            {
+                return; // 현재 결과에서 선택 유지
+            }
+            moving = true; // 전환 중 중복 입력 차단
+            SceneManager.LoadSceneAsync(FlightSortieChoice.StageScene); // 1-2의 지정 전투 입장
+        }
+
+        private static string ChapterResult(FlightSortieReport finished) // 임무 결과에 맞는 실제 저장 안내
+        {
+            if (!finished.Cleared) // 피해로 종료한 임무
+            {
+                return "임무 실패 · 진행 기록 유지"; // 이미 완료한 선행 임무 보존
+            }
+            if (!finished.ChapterSaved) // 디스크 저장 실패
+            {
+                return FlightProgress.Current.Error ?? "임무 진행을 저장하지 못했습니다."; // 정상 해금으로 표시하지 않음
+            }
+            return finished.ChapterMission == 1 ? "관측 기록 저장 · 1-2 관측소 방어 해금" : "관측소 항로 확보 · 제1장 완료"; // 실제 저장 완료 상태
         }
 
         private void ShowBroomRewards(FlightBroomReward[] items) // 실제 획득 목록을 여는 결과 버튼
@@ -193,6 +239,14 @@ namespace ProjectG // 프로젝트 게임 영역
             if (report.BossRush) // 재도전 때 동일한 모드 보존
             {
                 FlightSortieChoice.LaunchBossRush(report.Pilot); // 저장된 본편 이어서하기를 유지한 재도전
+            }
+            else if (report.ChapterMission != 0) // 제1장 특정 임무의 재출격
+            {
+                if (!FlightSortieChoice.LaunchChapter(report.Pilot, report.ChapterMission)) // 유효한 저장에서만 재시작
+                {
+                    moving = false; // 화면에 돌아갈 수 있도록 조작 복원
+                    return; // 프롤로그로 잘못 들어가는 문제 방지
+                }
             }
             else
             {

@@ -71,7 +71,8 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             public int crystals; // 모든 조종사의 공용 천공 결정
             public int gold; // 모든 조종사의 공용 골드
             public PilotProgress[] pilots = new PilotProgress[Enum.GetValues(typeof(FlightBroomPilot)).Length]; // 열거형 순서의 캐릭터별 성장
-            public bool clearedStory; // 과거 클리어도 유지하는 Steam 연동 후보 조건
+            public bool clearedStory; // 프롤로그의 실제 완료 상태
+            public int chapterStep; // 제1장 완료 임무 수
             public string pendingId; // 실제 참여 후 정산 전인 출격 ID
             public FlightBroomPilot pendingPilot; // 중단 출격을 복구할 캐릭터
             public FlightProgressReceipt recent; // 마지막 지급의 중복 요청 확인
@@ -128,6 +129,24 @@ namespace ProjectG // 프로젝트 영구 성장 영역
         }
 
         internal bool HasClearedStory => state.clearedStory; // 실제 확정한 본편 완료의 지속 조건
+        internal int ChapterStep => state.chapterStep; // 저장된 제1장 완료 임무 수
+        internal bool CanStartChapter(int mission) => state.clearedStory && mission >= 1 && mission <= 2 && mission <= state.chapterStep + 1; // 순차 해금과 기존 임무 재도전
+
+        internal bool CompleteChapter(int mission) // 제1장 진행 기록의 원자 저장
+        {
+            if (!CanStartChapter(mission)) // 선행 임무 미완료 또는 범위 밖 요청
+            {
+                return false; // 현재 기록 유지
+            }
+            if (mission <= state.chapterStep) // 이미 완료한 같은 임무
+            {
+                return true; // 기록 재저장 없이 성공 확인
+            }
+            Save next = Copy(); // 사용자 재화와 기존 기록까지 포함한 사본
+            next.chapterStep = mission; // 순서대로 다음 단계 기록
+            return Write(next); // 정산 파일의 기존 교체 경로
+        }
+
         internal bool HasAnyFirstTask => Array.Exists(state.pilots, value => value.completedFirstTask); // 이미 영구 기록된 한 명 이상의 첫 과제
         public int GetMastery(FlightBroomPilot pilot) => state.pilots[(int)pilot].mastery; // 현재 캐릭터 누적 숙련도
         public int GetMarks(FlightBroomPilot pilot) => state.pilots[(int)pilot].marks; // 현재 캐릭터 전용 재료
@@ -706,7 +725,7 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             try // 깨진 JSON과 부분 파일 검증
             {
                 Save saved = JsonUtility.FromJson<Save>(File.ReadAllText(file, Encoding.UTF8)); // UTF-8 정산 내용 읽기
-                if (saved == null || saved.version != 1 || saved.crystals < 0 || saved.gold < 0 || saved.unlocks == null // 알려진 형식과 재화 범위
+                if (saved == null || saved.version != 1 || saved.crystals < 0 || saved.gold < 0 || saved.unlocks == null || saved.chapterStep < 0 || saved.chapterStep > 2 // 알려진 형식과 재화 범위
                     || saved.pilots?.Length != Enum.GetValues(typeof(FlightBroomPilot)).Length // 캐릭터 배열의 예상 범위
                     || (!string.IsNullOrEmpty(saved.pendingId) && (!Guid.TryParseExact(saved.pendingId, "N", out _) || !ValidPilot(saved.pendingPilot)))) // 복구할 ID·조종사 유효성
                 {

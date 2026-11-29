@@ -6,7 +6,9 @@ namespace ProjectG // 프로젝트 게임 영역
     {
         Story, // 하늘섬 외곽 항로의 본편 진행
         BossRush, // 두 보스 연속 도전
-        Expedition // 탐험에서 고른 현재 전투
+        Expedition, // 탐험에서 고른 현재 전투
+        ChapterRecon, // 제1장 항로 흔적 조사
+        ChapterDefense // 제1장 관측소 방어
     }
 
     internal static class FlightSortieChoice // 메인·준비·전투 사이의 캐릭터 선택
@@ -59,6 +61,18 @@ namespace ProjectG // 프로젝트 게임 영역
                 PlayerPrefs.SetInt(FlightTitleSettings.Key("Pilot"), (int)selected); // 다음에 이어서 선택할 조종사
                 PlayerPrefs.Save(); // 게임 재실행 후에도 출격 준비 복원
             }
+        }
+
+        internal static bool LaunchChapter(FlightBroomPilot selected, int mission) // 제1장 임무 해금과 출격 요청
+        {
+            if (!FlightProgress.Current.CanStartChapter(mission)) // 저장된 임무 순서를 확인
+            {
+                return false; // 잘못된 직접 진입 차단
+            }
+            pending = selected; // 정식 출격과 같은 캐릭터
+            PendingMode = mission == 1 ? FlightSortieMode.ChapterRecon : FlightSortieMode.ChapterDefense; // 조사 또는 방어 장면 조건
+            ViaVillage = false; // 임무 요청 후 마을 임시 상태 종료
+            return true; // 다음 씬에서 소비할 요청 완료
         }
 
         internal static void LaunchBossRush(FlightBroomPilot selected) // 일반 이어서하기에 영향 없는 보스 연속 모드

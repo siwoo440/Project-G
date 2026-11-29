@@ -38,6 +38,8 @@ namespace ProjectG // 프로젝트 게임 영역
         private int researchEliteKills; // 이번 본편 출격의 지정 정예 적 처치 수
         private bool researchMidBoss; // 이번 본편 출격의 실제 중간 보스 격파
         private bool rewardFinalBoss; // 이번 본편 출격의 실제 최종 보스 격파
+        private Transform survey; // 제1장 조사 임무의 실제 관측 위치
+        private int surveyed; // 이번 출격에서 확인한 관측 위치 수
 
         public int WaveNumber { get; private set; } = 1; // 시작 웨이브 번호
         public float ElapsedSeconds { get; private set; } // 전투 시계의 경과 시간
@@ -48,6 +50,9 @@ namespace ProjectG // 프로젝트 게임 영역
         public bool IsFinalBossActive => activeBoss is FlightFinalBoss; // 전용 HUD의 최종 보스 표시
         public bool IsBossRush => Mode == FlightSortieMode.BossRush; // 출격 시 결정한 연속 보스 모드
         public bool IsExpedition => Mode == FlightSortieMode.Expedition; // 지도에서 들어간 탐험 전투
+        public int ChapterMission => Mode == FlightSortieMode.ChapterRecon ? 1 : Mode == FlightSortieMode.ChapterDefense ? 2 : 0; // 지정 임무 번호
+        internal bool ChapterStopped => stopped; // 제1장 전투 종료 여부
+        internal string ChapterObjective => ChapterMission == 1 ? $"표식까지 비행해 항로 흔적 관측 ({surveyed}/3)" : "기존 비행 시험 보스를 저지해 관측소 항로 확보"; // 현재 임무 목표
         internal FlightSortieMode Mode { get; private set; } // 실제 씬에 고정한 도전 방식
         private bool IsStage => stageWaves.Length > 0; // 실전 웨이브의 씬 등록 여부
         internal bool CanSwitchPilot => Mode == FlightSortieMode.Story && (!IsStage || (WaveNumber == 0 && !stopped)); // 실전 참여 전에만 조종사 시험 전환
@@ -120,6 +125,10 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Start() // 본편과 분리한 모드의 보상과 성장 설정
         {
+            if (ChapterMission == 1) // 제1장 항로 조사 출격
+            {
+                ResetSurvey(); // 첫 관측 위치 준비
+            }
             if (Mode != FlightSortieMode.Story) // 별도 도전의 규칙대로 성장
             {
                 experience.enabled = false; // 레벨업과 경험치 조각 제외
@@ -134,6 +143,22 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 Mode = requested; // 두 보스 직행 규칙
                 stageWaves = bossRushWaves; // 보스 러시 전용 배열
+            }
+            else if (requested == FlightSortieMode.ChapterRecon && IsStage && FlightProgress.Current.CanStartChapter(1)) // 실제 해금된 항로 조사
+            {
+                Mode = requested; // 다른 모드의 웨이브와 분리
+            }
+            else if (requested == FlightSortieMode.ChapterDefense && IsStage && FlightProgress.Current.CanStartChapter(2)) // 실제 해금된 관측소 방어
+            {
+                foreach (StageWave wave in stageWaves) // 원래 외곽 항로의 편집 자산
+                {
+                    if (wave.boss is FlightMidBoss) // 정식 제1장 보스 전까지 사용할 기존 상대
+                    {
+                        Mode = requested; // 별도 진행과 보상 규칙
+                        stageWaves = new[] { new StageWave { startsAt = 3f, enemies = System.Array.Empty<FlightEnemyRoute>(), boss = wave.boss } }; // 관측소의 실제 보스 하나
+                        break; // 본편의 웨이브 원본 보존
+                    }
+                }
             }
             else if (requested == FlightSortieMode.Expedition && FlightExpedition.Current != null) // 유효한 탐험 체크포인트
             {
@@ -207,6 +232,10 @@ namespace ProjectG // 프로젝트 게임 영역
             phaseStartedAt = 0f; // 다음 출격의 최초 절대 시각 기준
             stopped = false; // 새 출격의 자동 진행 재개
             IsStageComplete = false; // 이전 항로의 완료 상태 초기화
+            if (ChapterMission == 1) // 항로 조사 재출격
+            {
+                ResetSurvey(); // 초기 자세에서 관측 위치와 진척 복원
+            }
             if (openingEnemy != null) // 저장된 시작 표적
             {
                 openingEnemy.gameObject.SetActive(false); // 기존 적 체력 초기화 준비
@@ -232,6 +261,10 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 기존 상태 유지
             }
             stopped = true; // 이번 출격의 시간 고정
+            if (survey != null) // 조사를 완료하거나 포기한 경우
+            {
+                survey.gameObject.SetActive(false); // 전투가 아닌 화면의 목표 숨김
+            }
             StopTrial(); // 남아 있는 적 비활성화
             pool.ReturnAll(); // 이미 발사된 적탄 회수
         }
@@ -252,6 +285,11 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 전투 시간과 자동 출현은 정지
             }
             ElapsedSeconds += Time.deltaTime; // 실제 전투 진행 시간
+            if (ChapterMission == 1) // 일반 전투와 분리한 항로 위치 목표
+            {
+                ObserveSurvey(); // 현재 관측점의 통과 판정
+                return; // 다른 본편 웨이브 미실행
+            }
             if (ActiveEnemyCount > 0) // 앞 웨이브의 적이 남아 있는 경우
             {
                 return; // 진행 중인 적을 중복 출현시키지 않음
@@ -298,6 +336,59 @@ namespace ProjectG // 프로젝트 게임 영역
             }
         }
 
+        private void ResetSurvey() // 최초 비행 방향 기준의 관측 경로
+        {
+            surveyed = 0; // 첫 관측점부터 다시 확인
+            if (survey == null) // 씬의 첫 조사 임무
+            {
+                survey = new GameObject("ChapterSurvey").transform; // 임무에 속하는 월드 표식 묶음
+                survey.SetParent(transform, false); // 씬이 닫힐 때 같이 제거
+                var tint = new MaterialPropertyBlock(); // 재질 공유를 지키는 밝은 지표
+                tint.SetColor("_BaseColor", new Color(0.08f, 0.95f, 0.78f)); // 항로 조사 표식의 색
+                tint.SetColor("_Color", new Color(0.08f, 0.95f, 0.78f)); // 기본 재질의 표시 색
+                for (int i = 0; i < 3; i++) // 현재 진행에서 사용할 관측점
+                {
+                    GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder); // 3D 공간에서 찾을 원형 표식
+                    marker.name = $"Observation{i + 1}"; // 관측 순서의 고정 이름
+                    marker.transform.SetParent(survey, false); // 탐색 경로의 독립 표식
+                    marker.transform.localScale = new Vector3(2.5f, 0.15f, 2.5f); // 작은 항로 고리의 화면 크기
+                    marker.GetComponent<Collider>().enabled = false; // 실제 비행과 투사체 충돌 제외
+                    marker.GetComponent<Renderer>().SetPropertyBlock(tint); // 기존 장비와 별개의 표식 색
+                }
+            }
+            Transform actor = pilot.transform; // 재출격의 기준 자세
+            survey.GetChild(0).position = actor.position + actor.forward * 14f; // 첫째 외곽 흔적
+            survey.GetChild(1).position = actor.position + actor.forward * 33f + actor.right * 6f; // 둘째 항로 기록
+            survey.GetChild(2).position = actor.position + actor.forward * 54f + actor.right * 10f + Vector3.up * 3f; // 셋째 관측 장치 위치
+            for (int i = 0; i < survey.childCount; i++) // 순서상 유효한 첫 표식만 표시
+            {
+                survey.GetChild(i).gameObject.SetActive(i == 0); // 이후 표식은 이전 관측 후 표시
+            }
+            survey.gameObject.SetActive(true); // 현재 출격의 관측 지표 표시
+        }
+
+        private void ObserveSurvey() // 순서대로 통과한 실제 위치를 확인
+        {
+            if (IsPreparing || survey == null || surveyed >= survey.childCount) // 준비 중 이동 또는 조사 목표 없음
+            {
+                return; // 진행 저장 차단
+            }
+            Transform current = survey.GetChild(surveyed); // 지금 관측해야 하는 표식
+            if ((pilot.transform.position - current.position).sqrMagnitude > 9f) // 활성 위치의 3m 관측 반경
+            {
+                return; // 경로를 아직 통과하지 않은 상태
+            }
+            current.gameObject.SetActive(false); // 해당 지점의 관측 완료
+            surveyed++; // 다음 목표의 순서
+            if (surveyed == survey.childCount) // 마지막 위치 관측
+            {
+                IsStageComplete = true; // 출격 결과에서 임무 완료 저장
+                StopStage(); // 전투 타이머와 표식 종료
+                return; // 추가 목표 없음
+            }
+            survey.GetChild(surveyed).gameObject.SetActive(true); // 다음 관측 위치 표시
+        }
+
         private void OnBossDefeated(FlightEnemy enemy) // 보스의 실제 처치 경로
         {
             enemy.Defeated -= OnBossDefeated; // 이번 웨이브의 구독 정리
@@ -306,6 +397,12 @@ namespace ProjectG // 프로젝트 게임 영역
                 researchMidBoss = true; // 정상 정산에서만 반영할 심화 과제
             }
             activeBoss = null; // 전투 목표와 레이더 해제
+            if (ChapterMission == 2) // 관측소의 실제 저지 성공
+            {
+                IsStageComplete = true; // 별도 임무 진행 완료
+                StopStage(); // 잔여 탄막과 시간 종료
+                return; // 일반 항로의 후속 웨이브 제외
+            }
             if (enemy.LootTier == FlightLootTier.FinalBoss) // 마지막 관문을 실제로 격파한 경우
             {
                 rewardFinalBoss = Mode == FlightSortieMode.Story && sortieId != null; // 실제 본편 참여의 최종 보스 지급 조건

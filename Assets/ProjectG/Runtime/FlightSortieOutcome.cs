@@ -19,8 +19,10 @@ namespace ProjectG // 프로젝트 게임 영역
         internal readonly bool BossRush; // 본편 또는 두 보스 연속 도전
         internal readonly int BestTime; // 조종사의 최고 기록 백분의 일 초
         internal readonly bool NewRecord; // 이번 성공으로 단축한 기록
+        internal readonly int ChapterMission; // 같은 임무로 다시 진입할 번호
+        internal readonly bool ChapterSaved; // 실제 임무 기록 저장 성공
 
-        internal FlightSortieReport(bool cleared, FlightBroomPilot pilot, float combat, float total, long score, int defeats, int grazes, int level, FlightProgressReceipt receipt, bool bossRush = false, int bestTime = 0, bool newRecord = false) // 결과로 전달할 동결 값
+        internal FlightSortieReport(bool cleared, FlightBroomPilot pilot, float combat, float total, long score, int defeats, int grazes, int level, FlightProgressReceipt receipt, bool bossRush = false, int bestTime = 0, bool newRecord = false, int chapterMission = 0, bool chapterSaved = false) // 결과로 전달할 동결 값
         {
             Cleared = cleared; // 승리와 실패 표시
             Pilot = pilot; // 같은 조종사로 다시 출격
@@ -34,6 +36,8 @@ namespace ProjectG // 프로젝트 게임 영역
             BossRush = bossRush; // 끝난 도전의 실제 모드
             BestTime = bestTime; // 종료 시점에 확정된 조종사 기록
             NewRecord = newRecord; // 이번 도전에서 갱신한 여부
+            ChapterMission = chapterMission; // 프롤로그와 구분한 임무
+            ChapterSaved = chapterSaved; // 결과 화면의 저장 상태
         }
     }
 
@@ -97,8 +101,10 @@ namespace ProjectG // 프로젝트 게임 영역
             bool rush = stage.IsBossRush; // 종료한 실제 보스 모드
             bool newRecord = rush && cleared && FlightBossRushRecords.TryRecord(current, stage.ElapsedSeconds); // 두 보스를 모두 격파한 전투 기록
             int bestTime = rush ? FlightBossRushRecords.Best(current) : 0; // 보스 모드의 조종사별 최고 기록
-            snapshot = new FlightSortieReport(cleared, current, stage.ElapsedSeconds, stage.TotalSeconds, score.Total, score.DefeatCount, pilot.Grazes, experience.Level, receipt, rush, bestTime, newRecord); // 결과에 복제할 확정값
-            string mode = rush ? "보스 러시" : stage.IsExpedition ? "탐험 전투" : "출격"; // 결과에서 구분할 전투 방식
+            int mission = stage.ChapterMission; // 이번에 수행한 제1장 임무
+            bool saved = mission != 0 && cleared && FlightProgress.Current.CompleteChapter(mission); // 정상 성공일 때만 진행 기록
+            snapshot = new FlightSortieReport(cleared, current, stage.ElapsedSeconds, stage.TotalSeconds, score.Total, score.DefeatCount, pilot.Grazes, experience.Level, receipt, rush, bestTime, newRecord, mission, saved); // 결과에 복제할 확정값
+            string mode = rush ? "보스 러시" : stage.IsExpedition ? "탐험 전투" : mission != 0 ? $"제1장 1-{mission}" : "출격"; // 결과에서 구분할 전투 방식
             heading.text = $"{mode} {(cleared ? "완료" : "실패")}"; // 전투에 표시할 실제 결과
             if (stage.IsExpedition) // 실제 교전과 최종 전투 종료를 한 번 반영
             {

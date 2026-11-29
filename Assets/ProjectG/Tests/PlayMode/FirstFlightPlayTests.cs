@@ -5654,6 +5654,116 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             }
         }
 
+        [UnityTest] // 프롤로그 완료 기록의 보존과 제1장 도입 표시
+        public IEnumerator FirstChapterBriefingFollowsSavedPrologueCompletion() // 실제 기록 UI와 독립 저장소 재개
+        {
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic; // 본편 정산의 격리 참조
+            System.Type progressType = System.Type.GetType("ProjectG.FlightProgress, Assembly-CSharp", true); // 게임의 공유 프로필
+            var current = progressType.GetField("current", hidden); // 현재 프로필 참조
+            object previous = current.GetValue(null); // 원래 저장소 보존
+            System.Type storeType = System.Type.GetType("ProjectG.FlightProgressStore, Assembly-CSharp", true); // 실제 영구 정산
+            string directory = System.IO.Path.Combine(Application.temporaryCachePath, "FirstChapter-" + System.Guid.NewGuid().ToString("N")); // 사용자 저장과 격리
+            string path = System.IO.Path.Combine(directory, "test-progress.json"); // 시험 실행에서만 쓰는 경로
+            var store = (System.IDisposable)System.Activator.CreateInstance(storeType, path); // 첫 실행의 실제 디스크 프로필
+            current.SetValue(null, store); // 출격 준비에서 독립 프로필 사용
+            try // 최초 상태와 저장 복원 비교
+            {
+                var begin = storeType.GetMethod("Begin"); // 본편의 실제 참여 등록
+                var complete = storeType.GetMethod("Complete"); // 기존 정산의 실제 보상 저장
+                object aria = System.Enum.Parse(begin.GetParameters()[0].ParameterType, "Aria"); // 같은 조종사의 프롤로그
+                string failed = (string)begin.Invoke(store, new[] { aria }); // 첫 실패 출격 등록
+                complete.Invoke(store, new object[] { failed, false }); // 실패 정산의 디스크 저장
+                yield return SceneManager.LoadSceneAsync("FlightSortieBriefing"); // 실제 출격 준비
+                yield return WaitFrames(3); // 기록 버튼 연결
+                Transform briefing = GameObject.Find("SortieBriefing").transform; // 실제 씬의 출격 메뉴
+                ClickPauseButton(briefing, "Ready/FirstIncidentOpen"); // 첫 사건 기록 표시
+                Transform archive = briefing.Find("FirstIncident/Archive/Card"); // 실제 패널과 본문
+                Transform chapterButton = archive.Find("ChapterBriefing"); // 별도 도입 페이지 버튼
+                Assert.That(chapterButton, Is.Not.Null); // 정산 상태를 연결한 게임 UI
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.RightArrow)); // 마우스 없이 제1장 상태 보기
+                yield return WaitFrames(3); // 기록 화면의 키 입력 반영
+                SetKeys(); // 뒤따른 출격 준비의 키 입력과 분리
+                Assert.That(HudText(archive.Find("Body")), Does.Contain("프롤로그를 완료")); // 실패 이후 열람 조건 안내
+                Assert.That(HudText(archive.Find("Body")), Does.Not.Contain("실바리아")); // 다음 임무의 구체 정보 숨김
+                string cleared = (string)begin.Invoke(store, new[] { aria }); // 두 번째 본편 출격
+                complete.Invoke(store, new object[] { cleared, true }); // 성공 정산의 실제 영구 상태
+                store.Dispose(); // 재실행의 파일 잠금 해제
+                store = (System.IDisposable)System.Activator.CreateInstance(storeType, path); // 같은 파일에서 다시 읽은 구현
+                current.SetValue(null, store); // 재실행한 출격 준비의 실제 프로필
+                yield return SceneManager.LoadSceneAsync("FlightSortieBriefing"); // 준비 씬과 버튼 초기화
+                yield return WaitFrames(3); // 일반 화면 복귀
+                briefing = GameObject.Find("SortieBriefing").transform; // 다시 생성된 출격 화면
+                ClickPauseButton(briefing, "Ready/FirstIncidentOpen"); // 다시 읽는 작전 기록
+                archive = briefing.Find("FirstIncident/Archive/Card"); // 새 씬의 독립 패널
+                ClickPauseButton(archive, "ChapterBriefing"); // 제1장 도입 열기
+                Text text = archive.Find("Body").GetComponent<Text>(); // 실제 글자의 내용과 화면 높이
+                Assert.That(text.text, Does.Contain("실바리아").And.Contain("루미").And.Contain("이리스")); // 확정된 다음 임무와 동료
+                Canvas.ForceUpdateCanvases(); // 실제 글자 레이아웃 확정
+                Assert.That(text.preferredHeight, Is.LessThanOrEqualTo(text.rectTransform.rect.height + .1f)); // 도입 글자 잘림 방지
+                ClickPauseButton(archive, "LaunchChapter"); // 1-1 항로 흔적 조사 출격
+                yield return WaitForActiveScene(OuterIslandsPath); // 같은 비행 환경의 새 임무 진입
+                Transform pilot = FindPilot(); // 관측 목표를 통과할 실제 비행체
+                ((Behaviour)pilot.GetComponent("FlightWeapon")).enabled = false; // 자동탄과 관측 목표를 분리
+                Component encounter = GameObject.Find("EnemyEncounter").GetComponent("FlightEnemyEncounter"); // 실제 목표와 결과 흐름
+                Assert.That(Metric(encounter, "ChapterMission"), Is.EqualTo(1)); // 프롤로그가 아닌 항로 조사
+                yield return AdvanceStageTo(encounter, 3.15f); // 정상 출격의 준비 시간 이후
+                Assert.That(storeType.GetProperty("ChapterStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store), Is.Zero); // 단순 진입으로 완료 방지
+                Transform markers = GameObject.Find("ChapterSurvey").transform; // 실제 비행 경로의 세 관측점
+                pilot.position = markers.GetChild(1).position; // 첫 위치 대신 두 번째 위치 통과
+                yield return WaitFrames(2); // 순서보다 앞선 목표 무시
+                Assert.That(storeType.GetProperty("ChapterStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store), Is.Zero); // 관측 전 진척 없음
+                for (int index = 0; index < markers.childCount; index++) // 관측 위치 세 개를 실제 월드 좌표로 방문
+                {
+                    pilot.position = markers.GetChild(index).position; // 이동 시간을 제외한 목표 감지 확인
+                    yield return WaitFrames(2); // 목표 거리와 순서 판정
+                }
+                Assert.That(storeType.GetProperty("ChapterStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store), Is.EqualTo(1)); // 실제 성공 결과로 다음 임무 해금
+                ClickPauseButton(LocateCombatHud().transform, "SortieEnd/Open"); // 첫 임무 성공 결과
+                yield return WaitForActiveScene("Assets/Scenes/FlightSortieResult.unity"); // 실제 결과 독립 씬
+                Transform result = GameObject.Find("SortieResult").transform; // 결과 버튼과 저장 확인
+                Assert.That(HudText(result.Find("Panel/Rewards")), Does.Contain("관측소 방어")); // 그 결과로 열린 다음 임무
+                Assert.That(result.Find("Panel/NextChapterMission").GetComponent<Button>().interactable, Is.True); // 같은 결과에서 다음 임무 선택 가능
+                ClickPauseButton(result, "Panel/Retry"); // 이미 완료한 같은 임무 재출격
+                yield return WaitForActiveScene(OuterIslandsPath); // 다음 임무로 자동 변경하지 않는 재출격
+                encounter = GameObject.Find("EnemyEncounter").GetComponent("FlightEnemyEncounter"); // 다시 만든 실제 임무 씬
+                Assert.That(Metric(encounter, "ChapterMission"), Is.EqualTo(1)); // 1-1 그대로 재출격
+                Assert.That(storeType.GetProperty("ChapterStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store), Is.EqualTo(1)); // 저장된 다음 임무 진척 보존
+                yield return SceneManager.LoadSceneAsync("FlightSortieBriefing"); // 저장 기록의 다음 임무로 돌아가는 별도 준비
+                yield return WaitFrames(3); // 출격 버튼 연결
+                briefing = GameObject.Find("SortieBriefing").transform; // 새 준비의 실제 접근 경로
+                ClickPauseButton(briefing, "Ready/FirstIncidentOpen"); // 작전 기록 열기
+                archive = briefing.Find("FirstIncident/Archive/Card"); // 같은 기록 화면
+                ClickPauseButton(archive, "ChapterBriefing"); // 준비 상태에 맞는 다음 장 표시
+                ClickPauseButton(archive, "LaunchChapter"); // 1-2 관측소 방어 선택
+                yield return WaitForActiveScene(OuterIslandsPath); // 기존 시험 보스와 같은 실제 비행 환경
+                encounter = GameObject.Find("EnemyEncounter").GetComponent("FlightEnemyEncounter"); // 방어 임무의 실제 웨이브
+                Assert.That(Metric(encounter, "ChapterMission"), Is.EqualTo(2)); // 별도 방어 목표의 선택
+                yield return AdvanceStageTo(encounter, 5f); // 적이 실제 입장해 피해를 받을 시각
+                Component boss = encounter.transform.Find("MidBoss").GetComponent("FlightEnemy"); // 관측소에서 사용할 기존 상대
+                Assert.That(boss.gameObject.activeSelf, Is.True); // 실제 임무의 보스 활성화
+                boss.GetType().GetMethod("ReceiveHit").Invoke(boss, new object[] { 10000 }); // 실제 보스 격파 판정만 빠르게 유도
+                yield return WaitFrames(3); // 성공 결과와 저장 반영
+                Assert.That(storeType.GetProperty("ChapterStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(store), Is.EqualTo(2)); // 완료한 두 임무 영구 저장
+                ClickPauseButton(LocateCombatHud().transform, "SortieEnd/Open"); // 관측소 방어 성공 결과
+                yield return WaitForActiveScene("Assets/Scenes/FlightSortieResult.unity"); // 두 번째 임무의 실제 결과
+                result = GameObject.Find("SortieResult").transform; // 영구 기록을 표시할 결과
+                Assert.That(HudText(result.Find("Panel/Rewards")), Does.Contain("제1장 완료")); // 전체 첫 장의 실제 완료 상태
+
+
+            }
+            finally // 시험에서 생성한 파일과 상태만 정리
+            {
+                current.SetValue(null, previous); // 일반 사용자 프로필 복원
+                store.Dispose(); // 독립 파일 잠금 해제
+                foreach (string file in System.IO.Directory.GetFiles(directory)) // 이 시험의 저장과 백업
+                {
+                    System.IO.File.Delete(file); // 시험 저장 파일 정리
+                }
+
+                System.IO.Directory.Delete(directory); // 빈 시험 전용 폴더 삭제
+            }
+        }
+
         [UnityTest] // 첫 사건 기록, 실제 보스 조우, 건너뛰기와 재출격
         public IEnumerator FirstIncidentArchiveAndBroadcastDoNotRepeatDuringRetry() // 기술과 장비 화면의 기존 입력 유지
         {

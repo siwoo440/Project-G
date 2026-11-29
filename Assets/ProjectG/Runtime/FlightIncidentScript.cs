@@ -10,5 +10,7 @@ namespace ProjectG // 프로젝트 게임 영역
         [TextArea] public string FinalBoss; // 실제 최종 보스와 대면한 뒤의 통신
         public string ClearSummary; // 완료 표시에 연동할 임시 작전 기록
         public string FailureSummary; // 실패 표시에 연동할 임시 작전 기록
+        [TextArea] public string ChapterLocked; // 프롤로그 완료 전 열람 안내
+        [TextArea] public string ChapterBriefing; // 제1장 조사 브리핑 대사
     }
 }

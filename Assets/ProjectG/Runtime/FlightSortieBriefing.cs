@@ -66,6 +66,7 @@ namespace ProjectG // 프로젝트 게임 영역
             rian.onClick.AddListener(() => Choose(FlightBroomPilot.Rian)); // 리안으로 미리보기
             back.onClick.AddListener(Return); // 타이틀로 돌아가기
             depart.onClick.AddListener(Depart); // 선택한 조합으로 출격
+            incident?.SetChapterLaunch(LaunchChapter); // 기록 창의 저장 상태에 따른 임무 출격
             editGear.onClick.AddListener(OpenWorkshop); // 기존 빗자루 조립기 연결
             editMagic.onClick.AddListener(OpenMagic); // 기존 제작 마법 화면 연결
             firstSortieGuide.onClick.AddListener(OpenGuide); // 독립된 비행 연습 연결
@@ -243,6 +244,16 @@ namespace ProjectG // 프로젝트 게임 영역
             moving = true; // 다른 버튼과 키 입력 차단
             FlightSortieChoice.Launch(pilot); // 출발을 확정하고 플레이어에 전달
             SceneManager.LoadSceneAsync(FlightSortieChoice.StageScene); // 실제 하늘섬 외곽 항로
+        }
+
+        private void LaunchChapter(int mission) // 브리핑에서 해금한 제1장 임무 진입
+        {
+            if (moving || !FlightSortieChoice.LaunchChapter(pilot, mission)) // 중복 전환과 선행 과제 확인
+            {
+                return; // 현재 기록 화면 유지
+            }
+            moving = true; // 기록과 출격의 입력 중복 차단
+            SceneManager.LoadSceneAsync(FlightSortieChoice.StageScene); // 같은 비행 공간의 지정 임무 진입
         }
 
         private void OpenExpedition() // 캐릭터를 유지하며 탐험 지도 표시

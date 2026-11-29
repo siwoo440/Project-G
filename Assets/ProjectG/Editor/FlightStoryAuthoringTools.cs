@@ -9,7 +9,7 @@ using UnityEngine; // 기본 코드 참조
 namespace ProjectG.EditorTools // 프로젝트 G 실행 영역
 {
     /// <summary>Creates an intentionally incomplete scene-authoring handoff from the approved catalog.</summary>
-    public sealed class FlightStoryAuthoringTools : EditorWindow // 유효 구간 자료형
+    public sealed partial class FlightStoryAuthoringTools : EditorWindow // 유효 구간 자료형
     {
         private const string ResourcePath = "Story/ProjectGStory"; // 스토리 씬 연결 값
         private const string BindingFolder = "Assets/ProjectG/Resources/StoryBindings"; // 스토리 씬 연결 값

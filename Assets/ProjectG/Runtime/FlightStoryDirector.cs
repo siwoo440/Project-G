@@ -517,6 +517,17 @@ namespace ProjectG // 프로젝트 G 실행 영역
             return Catalog.waves.Any(w => w.stageId == Stage.id && w.sceneId == scene && scene != "C07-S05") || scene == "C07-S06"; // 장면 ID 결과 반환
         }
 
+        internal bool IsCurrentWaveResolved(string waveId) // 실제 현장 목표에서 사용하는 웨이브 종료 판정
+        {
+            if (!Ready || Finished || stopping) // 유효한 현재 출격 상태
+            {
+                return false; // 미확정 웨이브 조건
+            }
+            FlightStoryWave wave = Catalog.waves.FirstOrDefault(item => item.id == waveId && item.stageId == Stage.id && item.sceneId == Attempt.CurrentSceneId); // 현재 구간과 장면의 유한 배치
+            return wave != null && spawned.TryGetValue(wave.id, out int count) && count == wave.SlotCount // 모든 실제 슬롯이 만들어진 상태
+                && actors.Where(actor => actor.Wave.id == wave.id).All(actor => actor.Unit != null && (actor.Defeated || actor.Resolved || HasSafeExit(actor))); // 실제 처치 또는 검증된 안전 이탈
+        }
+
         private bool ThreatsSafe(string scene) // 장면 처리
         {
             FlightStoryWave[] required = Catalog.waves.Where(w => w.stageId == Stage.id && w.sceneId == scene).ToArray(); // 웨이브 목록 결과 선택

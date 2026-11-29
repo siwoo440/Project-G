@@ -5571,6 +5571,22 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 Assert.That(PlayerPrefs.GetFloat(root + ".Volume"), Is.EqualTo(0.65f).Within(0.001f)); // 저장한 음량
                 Assert.That(PlayerPrefs.HasKey(root + ".Screen"), Is.True); // 화면 설정 저장
                 ClickPauseButton(settings, "Back"); // 실제 메인 화면 유지
+                ClickPauseButton(menu, "Home/Achievements"); // 타이틀에 연결된 로컬 업적 열기
+                Transform achievements = menu.Find("LocalAchievements/Content"); // 실제 열리는 목록의 화면 영역
+                Assert.That(achievements.gameObject.activeInHierarchy, Is.True); // 설정 대신 업적 화면 표시
+                RectTransform title = (RectTransform)achievements.Find("Title1"); // 업적 이름의 읽기 영역
+                RectTransform status = (RectTransform)achievements.Find("Status1"); // 같은 행의 상태 영역
+                Assert.That(title.anchoredPosition.x + title.rect.width / 2f, Is.LessThan(status.anchoredPosition.x - status.rect.width / 2f)); // 이름과 달성 상태의 겹침 방지
+                Assert.That(title.GetComponent<Text>().font, Is.Not.Null); // 타이틀과 공유하는 게임 글꼴
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.DownArrow)); // 첫 페이지의 이전 버튼 건너뛰기
+                yield return WaitFrames(3); // 다음 페이지 버튼의 키보드 포커스
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Enter)); // 현재 공개 항목의 다음 페이지
+                yield return WaitFrames(3); // 첫 페이지와 다른 목록 표시
+                Assert.That(HudText(achievements.Find("Page")), Does.StartWith("2 /")); // 실제 키보드 페이지 이동
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape)); // 도전 과제에서 타이틀 복귀
+                yield return WaitFrames(3); // 이전 타이틀 포커스 복원
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState()); // 재출격 검증 전 모의 키 해제
+                Assert.That(menu.Find("Home").gameObject.activeSelf, Is.True); // 다른 메뉴 조작을 다시 사용
                 ClickPauseButton(menu, "Home/NewGame"); // 처음에는 바로 새 출격
                 yield return VillageBoard(); // 마을에서 북쪽 출격소를 거쳐 준비 진입
                 ClickPauseButton(GameObject.Find("SortieBriefing").transform, "Ready/Depart"); // 선택한 캐릭터로 출발 확정

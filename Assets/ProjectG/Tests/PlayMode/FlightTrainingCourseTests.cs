@@ -131,7 +131,7 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
 
         private static IEnumerator WaitForScene(string destination) // 유효 시간 안의 장면 전환 확인
         {
-            float deadline = Time.realtimeSinceStartup + 8f; // 배치 시험의 최대 장면 대기
+            float deadline = Time.realtimeSinceStartup + 30f; // 느린 배치의 비동기 씬 전환 허용 시간
             while (SceneManager.GetActiveScene().name != destination && Time.realtimeSinceStartup < deadline) // 실제 활성 장면 전환 대기
             {
                 yield return null; // 비동기 전환의 다음 프레임

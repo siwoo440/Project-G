@@ -481,6 +481,7 @@ namespace ProjectG // 프로젝트 게임 영역
             if (useUltimate) // 필살기 에너지 차감
             {
                 ultimate -= cost; // 사용 후 남은 에너지
+                vitals.RecordLocalAchievement(FlightLocalAchievement.FirstUltimate); // 효과 승인 및 자원 차감이 확인된 필살기
             }
             else // 일반 스킬의 마력 차감
             {

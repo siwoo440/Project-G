@@ -302,7 +302,11 @@ namespace ProjectG // 프로젝트 게임 영역
         {
             string stageId = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path; // 현재 본편 스테이지의 안정적인 씬 경로
             FlightBroomEquipment equipment = playerWeapon != null ? playerWeapon.GetComponent<FlightBroomEquipment>() : null; // 실제 조종사의 부품 카탈로그
-            return sortieId == null ? null : FlightProgress.Current.CompleteWithBroomRewards(sortieId, cleared, playerWeapon.FirstTaskReady, researchNormalKills, researchEliteKills, researchMidBoss, rewardFinalBoss, false, equipment != null ? equipment.Catalog : null, stageId); // 기본 난이도의 실제 보상 전체 원자 정산
+            if (sortieId == null) // 실제 본편에 아직 참여하지 않은 경우
+            {
+                return null; // 연습·탐험·보스 도전에 이 정산 없음
+            }
+            return FlightProgress.Current.CompleteWithLocalAchievements(sortieId, cleared, playerWeapon.FirstTaskReady, researchNormalKills, researchEliteKills, researchMidBoss, rewardFinalBoss, false, equipment != null ? equipment.Catalog : null, stageId, pilot.LocalAchievementEvidence); // 기존 보상과 본편 업적의 원자 정산
         }
 
         internal void StopStage() // 완료·실패·포기 시 실전 출격 닫기
@@ -357,6 +361,7 @@ namespace ProjectG // 프로젝트 게임 영역
                         if (sortieId != null) // 첫 전투에 정상 참여한 출격
                         {
                             playerWeapon.StartFirstTask(); // 여기서부터의 적중을 현재 과제로 인정
+                            pilot.BeginLocalAchievementRun(); // 이번 본편 참여의 시험 조건 집계 시작
                         }
                     }
                     WaveNumber++; // HUD의 새 출현 번호

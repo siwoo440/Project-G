@@ -30,6 +30,7 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             public int marks; // 보유한 해당 캐릭터 전용 재료
             public bool commonFan; // 마을에서 장착한 산탄 공용 스킬
             public bool completedFirstTask; // 해당 조종사의 과제 보상 지급 이력
+            public bool clearedFirstStory; // 해당 조종사의 첫 스토리 스테이지 완료 이력
             public bool researchNormal; // 한 출격의 지정 일반 적 처치 과제
             public bool researchAdvanced; // 해당 조종사의 중간 보스 격파 과제
             public bool researchSpecial; // 해당 조종사의 최종 보스 클리어 과제
@@ -73,6 +74,8 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             public PilotProgress[] pilots = new PilotProgress[Enum.GetValues(typeof(FlightBroomPilot)).Length]; // 열거형 순서의 캐릭터별 성장
             public bool clearedStory; // 프롤로그의 실제 완료 상태
             public int chapterStep; // 제1장 완료 임무 수
+            public int localAchievementSchema; // 저장된 업적 증거 범위의 형식 번호
+            public FlightLocalAchievement localTrials; // 실제 출격에서 확인된 초기 시험 업적
             public string pendingId; // 실제 참여 후 정산 전인 출격 ID
             public FlightBroomPilot pendingPilot; // 중단 출격을 복구할 캐릭터
             public FlightProgressReceipt recent; // 마지막 지급의 중복 요청 확인
@@ -148,6 +151,27 @@ namespace ProjectG // 프로젝트 영구 성장 영역
         }
 
         internal bool HasAnyFirstTask => Array.Exists(state.pilots, value => value.completedFirstTask); // 이미 영구 기록된 한 명 이상의 첫 과제
+        internal bool HasLocalAchievement(FlightLocalAchievement achievement) // 저장된 근거가 있는 업적만 조회
+        {
+            switch (achievement) // 이미 유지하던 상태와 새 입증 자료 조회
+            {
+                case FlightLocalAchievement.AriaTask: return HasCompletedFirstTask(FlightBroomPilot.Aria); // 기존 원자 정산의 아리아 증표 기록
+                case FlightLocalAchievement.RianTask: return HasCompletedFirstTask(FlightBroomPilot.Rian); // 기존 원자 정산의 리안 증표 기록
+                case FlightLocalAchievement.FirstSortie: return !string.IsNullOrEmpty(state.pendingId) || !string.IsNullOrEmpty(state.recent?.RunId) || Array.Exists(state.pilots, pilot => pilot.mastery > 0); // 참여 확정이나 저장된 실제 본편 숙련도
+                case FlightLocalAchievement.FirstMidBoss: return Array.Exists(state.pilots, pilot => pilot.researchAdvanced); // 실제 중간 보스 연구 과제로 입증
+                case FlightLocalAchievement.FirstStoryClear: return HasClearedStory; // 실제 첫 스토리 스테이지 완료 이력
+                case FlightLocalAchievement.BothPilotClears: return ClearedFirstStory(FlightBroomPilot.Aria) && ClearedFirstStory(FlightBroomPilot.Rian); // 두 조종사의 독립 완료 근거
+                case FlightLocalAchievement.FirstGrowth: return Array.Exists(FlightGrowthNodes.All, node => HasUnlock(node.Id)); // 이미 해금된 실제 영구 성장 선택지
+                default: return (state.localTrials & achievement) != 0; // 새 판정 증거를 저장한 후보의 달성 여부
+            }
+        }
+
+        private bool ClearedFirstStory(FlightBroomPilot pilot) // 기존 프로필을 읽을 때 확인 가능한 첫 스테이지 기록
+        {
+            PilotProgress record = state.pilots[(int)pilot]; // 해당 조종사의 독립 진행 자료
+            return record.clearedFirstStory || record.researchSpecial; // 실제 완료 또는 이전 본편 최종 보스 클리어
+        }
+
         public int GetMastery(FlightBroomPilot pilot) => state.pilots[(int)pilot].mastery; // 현재 캐릭터 누적 숙련도
         public int GetMarks(FlightBroomPilot pilot) => state.pilots[(int)pilot].marks; // 현재 캐릭터 전용 재료
         public bool HasUnlock(string id) => Array.IndexOf(state.unlocks, id) >= 0; // 실제로 저장된 영구 선택지
@@ -599,12 +623,17 @@ namespace ProjectG // 프로젝트 영구 성장 영역
 
         internal FlightProgressReceipt CompleteWithBroomRewards(string id, bool cleared, bool taskEligible, int normalKills, int eliteKills, bool midBoss, bool finalBoss, bool high, FlightBroomCatalog catalog, string stageId) // 실제 지정 처치와 개별 부품의 정상 정산
         {
+            return CompleteWithLocalAchievements(id, cleared, taskEligible, normalKills, eliteKills, midBoss, finalBoss, high, catalog, stageId, default); // 이전 호출의 판정과 보상 계약 유지
+        }
+
+        internal FlightProgressReceipt CompleteWithLocalAchievements(string id, bool cleared, bool taskEligible, int normalKills, int eliteKills, bool midBoss, bool finalBoss, bool high, FlightBroomCatalog catalog, string stageId, FlightSortieAchievementEvidence evidence) // 실제 본편 전투의 업적 증거를 포함한 원자 정산
+        {
             if (catalog == null) // 보상 후보가 없는 손상된 출격
             {
                 Error = "부품 보상 데이터를 확인할 수 없습니다."; // 저장 전 오류 안내
                 return null; // 보상 없는 부분 정산 방지
             }
-            return Settle(id, cleared, false, taskEligible, true, normalKills, midBoss, true, eliteKills, stageId, catalog, finalBoss, high); // 기존 연구·재화와 부품을 하나의 저장으로 확정
+            return Settle(id, cleared, false, taskEligible, true, normalKills, midBoss, true, eliteKills, stageId, catalog, finalBoss, high, evidence); // 기존 연구·부품과 업적을 하나의 저장으로 확정
         }
 
         public FlightProgressReceipt Recover() // 다음 실행에서만 중단 출격의 참여 보상 지급
@@ -612,7 +641,7 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             return Settle(state.pendingId, false, true, false, false, 0, false, false, 0, null); // 중단 출격은 기본 참여분만 지급
         }
 
-        private FlightProgressReceipt Settle(string id, bool cleared, bool recovered, bool taskEligible, bool researchRecorded, int normalKills, bool midBoss, bool rewardsRecorded, int eliteKills, string stageId, FlightBroomCatalog catalog = null, bool finalBoss = false, bool high = false) // 보상과 기록을 같은 저장에 추가
+        private FlightProgressReceipt Settle(string id, bool cleared, bool recovered, bool taskEligible, bool researchRecorded, int normalKills, bool midBoss, bool rewardsRecorded, int eliteKills, string stageId, FlightBroomCatalog catalog = null, bool finalBoss = false, bool high = false, FlightSortieAchievementEvidence evidence = default) // 보상과 기록을 같은 저장에 추가
         {
             if (string.IsNullOrEmpty(id)) // 아직 전투 참여 전 또는 이미 복구됨
             {
@@ -664,6 +693,18 @@ namespace ProjectG // 프로젝트 영구 성장 영역
             progress.mastery += receipt.Mastery; // 이번 출격의 캐릭터별 참여 숙련도
             receipt.Marks = progress.mastery / MarkInterval - oldSteps + (receipt.FirstTask ? 1 : 0); // 숙련 경계와 최초 과제 보상 별도 합산
             progress.completedFirstTask |= receipt.FirstTask; // 이후 출격에서도 같은 과제 중복 차단
+            if (evidence.Tracked && !recovered) // 실제 본편 입장을 확정한 출격의 전투 기록
+            {
+                next.localTrials |= evidence.Flags & FlightLocalAchievements.CombatTrialFlags; // 이번에 실제 발생한 초기 시험 조건만 저장
+            }
+            if (cleared && stageId == FlightLocalAchievements.FirstStoryStage) // 지정된 첫 스토리 스테이지 완료
+            {
+                progress.clearedFirstStory = true; // 이번에 사용한 조종사의 완료 기록
+                if (evidence.Tracked && !evidence.WasHit) // 보호막을 포함해 피격 없는 실제 플레이 입증
+                {
+                    next.localTrials |= FlightLocalAchievement.CleanStoryClear; // 재화를 지급하지 않는 로컬 상태
+                }
+            }
             if (researchRecorded && !recovered) // 정상 출격에서 실제로 집계한 연구 과제
             {
                 progress.researchNormal |= normalKills >= 10; // 한 출격의 지정 일반 적 열 마리
@@ -704,7 +745,7 @@ namespace ProjectG // 프로젝트 영구 성장 영역
 
         private static Save Empty() // 유효한 첫 실행 형식
         {
-            var fresh = new Save(); // 초기 프로필의 기본 상태
+            var fresh = new Save { localAchievementSchema = 1 }; // 초기 프로필의 업적 자료 범위
             for (int i = 0; i < fresh.pilots.Length; i++) // 모든 등록 캐릭터 준비
             {
                 fresh.pilots[i] = new PilotProgress(); // 독립 숙련도와 재료
@@ -739,6 +780,14 @@ namespace ProjectG // 프로젝트 영구 성장 영역
                     }
                 }
                 saved.clearedStory |= saved.recent?.Cleared == true; // 기존 형식의 마지막 확정 클리어 복원
+                if (saved.localAchievementSchema == 0) // 업적의 세부 증거를 기록하기 전의 프로필
+                {
+                    if (saved.recent?.Cleared == true && ValidPilot(saved.recent.Pilot)) // 문서에서 확인 가능한 실제 마지막 본편 완료
+                    {
+                        saved.pilots[(int)saved.recent.Pilot].clearedFirstStory = true; // 다음 출격에도 마지막 확정 기록 보존
+                    }
+                    saved.localAchievementSchema = 1; // 다음 저장에서 이전 자료 판정 반복 방지
+                }
                 saved.brooms ??= Array.Empty<BroomProgress>(); // 26~29일차의 골드 없는 기존 프로필을 보존
                 saved.broomRecipes ??= Array.Empty<BroomRecipe>(); // 이전 저장의 제작법 항목 기본값
                 var recipeIds = new HashSet<string>(); // 제작법별 중복 및 범위 확인

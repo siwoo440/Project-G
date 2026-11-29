@@ -395,6 +395,7 @@ namespace ProjectG // 프로젝트 게임 영역
             Reward reward = offered[picked].reward; // 실제로 표시한 보상
             picked = -1; // 같은 입력으로 연속 선택 방지
             Apply(reward); // 선택한 효과 하나만 적용
+            vitals.RecordLocalAchievement(FlightLocalAchievement.FirstCard); // 실제 레벨업 선택이 처리된 증거
             pending--; // 레벨 하나 소비
             if (pending > 0) // 한 번 획득에 레벨이 더 오른 상태
             {

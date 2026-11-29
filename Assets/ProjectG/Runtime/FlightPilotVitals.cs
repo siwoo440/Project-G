@@ -35,6 +35,10 @@ namespace ProjectG // 프로젝트 게임 영역
         private int guardPartBreakTriggers; // 이번 출격의 장식 파괴 소거 횟수
         private float frostSetReadyAt; // 서리 여덟 세트의 피격 소거 대기 시각
         private int frostSetTriggers; // 이번 출격의 서리 세트 소거 횟수
+        private bool localRunTracked; // 업적을 집계할 실제 첫 웨이브 참여 여부
+        private bool localRunHit; // 보호막 접촉까지 포함한 실제 피격 기록
+        private int localRunStartGrazes; // 본편 이전의 그레이즈를 제외할 기준
+        private FlightLocalAchievement localRunFlags; // 이번 본편의 초기 시험 업적
 
         public int Health { get; private set; } // 현재 출격 체력
         public int MaxHealth => maxHealth + capacityBonus; // 임시 성장까지 포함한 최대 체력
@@ -43,6 +47,23 @@ namespace ProjectG // 프로젝트 게임 영역
         public int ItemShield { get; private set; } // 아이템의 남은 방어 횟수
         internal int EquipmentShield => equipmentShield.Total(Time.time); // 만료를 반영한 장비 보호막 잔여량
         public event System.Action Grazed; // 유효한 근접 회피 발생 알림
+        internal FlightSortieAchievementEvidence LocalAchievementEvidence => new FlightSortieAchievementEvidence(localRunTracked, localRunHit, localRunFlags); // 정상 결과에서 저장할 이번 출격의 근거
+
+        internal void BeginLocalAchievementRun() // 기존 참여 저장이 성공한 첫 전투
+        {
+            localRunTracked = true; // 제작 시험·연습·탐험·보스 도전과 격리
+            localRunHit = false; // 아직 적 공격에 닿지 않은 새 출격
+            localRunStartGrazes = Grazes; // 본편 참여 직전의 현재 그레이즈 값
+            localRunFlags = FlightLocalAchievement.None; // 이전 플레이의 시험 집계 초기화
+        }
+
+        internal void RecordLocalAchievement(FlightLocalAchievement achievement) // 해당 이벤트가 실제 성공한 때 호출
+        {
+            if (localRunTracked) // 본편의 정산 가능한 실제 참여
+            {
+                localRunFlags |= achievement; // 같은 조건은 이번 출격에서 한 번 기록
+            }
+        }
 
         private void Awake() // 씬 시작 때 체력 초기화
         {
@@ -71,6 +92,7 @@ namespace ProjectG // 프로젝트 게임 영역
             capacityBonus = 0; // 이전 출격의 체력 증가 제거
             Health = maxHealth; // 최대 체력 복구
             Grazes = 0; // 근접 회피 초기화
+            localRunTracked = false; // 새 본편 참여 전의 기록 차단
             immuneUntil = 0f; // 이전 무적 종료
             guardUntil = 0f; // 이전 보호막 제거
             slotProtectionUntil = 0f; // 이전 공용 스킬 보호 삭제
@@ -222,6 +244,10 @@ namespace ProjectG // 프로젝트 게임 영역
             float inner = hitRadius + projectileRadius; // 기체와 탄환의 접촉 반경 합
             if (closestSquared <= inner * inner) // 프레임 사이 실제 피격 여부
             {
+                if (localRunTracked) // 실제 첫 스토리 출격의 유효 접촉
+                {
+                    localRunHit |= damage > 0; // 보호막이나 무적으로 막아도 적 공격 접촉 기록
+                }
                 if (Time.time >= immuneUntil) // 피격 후 무적이 끝난 유효 접촉
                 {
                     if (Time.time < slotProtectionUntil) // 기존 시간형 스킬 보호가 먼저 차단
@@ -281,6 +307,15 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 grazeAwarded = true; // 같은 탄환에서 한 번만 인정
                 Grazes++; // 현재 출격의 그레이즈 증가
+                int runGrazes = Grazes - localRunStartGrazes; // 실제 참여 뒤에 달성한 그레이즈 수
+                if (runGrazes == 1) // 해당 본편의 첫 유효 근접 회피
+                {
+                    RecordLocalAchievement(FlightLocalAchievement.FirstGraze); // 최초 그레이즈 후보 근거
+                }
+                if (runGrazes == 25) // 한 출격에서 정확히 경계에 도달
+                {
+                    RecordLocalAchievement(FlightLocalAchievement.Graze25); // 누적을 새 출격으로 옮기지 않는 집계
+                }
                 FlightAudio.Play(FlightSfx.Graze); // 한 번 확정된 스침 신호
                 Grazed?.Invoke(); // 이번 탄환의 그레이즈 전달
             }

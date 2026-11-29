@@ -232,7 +232,10 @@ namespace ProjectG // 프로젝트 게임 영역
                 if (!pilot.IsDefeated && FlightExperience.WithinSweep(prior - start, finish - end, pickupRadius)) // 유효 시간에 지나간 실제 거리
                 {
                     Recycle(index); // 같은 효과의 중복 획득 금지
-                    TryApply(drop.kind, drop.grade); // 여전히 유효하면 즉시 적용
+                    if (TryApply(drop.kind, drop.grade)) // 실제 떨어진 아이템이 아직 유효한 획득
+                    {
+                        pilot.RecordLocalAchievement(FlightLocalAchievement.FirstItem); // 적용까지 성공한 적 드롭 기록
+                    }
                     if (Time.timeScale == 0f) // 자석 경험치로 열린 카드 선택
                     {
                         break; // 이어서 하기 전 추가 드롭 처리 중지

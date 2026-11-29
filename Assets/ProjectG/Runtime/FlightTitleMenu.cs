@@ -30,6 +30,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private Selectable[] order; // 현재 열려 있는 화면의 포커스 순서
         private Action onConfirm; // 새 게임 또는 종료 동작
         private bool transitioning; // 버튼 중복 클릭을 막는 씬 불러오기
+        private FlightAchievementPanel achievementPanel; // 현재 로컬 기록을 읽는 별도 화면
 
         private void Start() // 첫 실행과 일시정지 복귀에서 공용 설정
         {
@@ -53,7 +54,34 @@ namespace ProjectG // 프로젝트 게임 영역
             settingsBack.onClick.AddListener(ShowHome); // 조작을 저장하고 기본 메뉴로 돌아가기
             cancel.onClick.AddListener(ShowHome); // 기존 출격 기록 유지
             accept.onClick.AddListener(() => onConfirm?.Invoke()); // 보고 있던 확인의 실제 승인
-            ShowHome(); // 네 버튼을 먼저 표시
+            AddAchievementMenu(); // 메인 버튼과 실제 업적 목록 연결
+            ShowHome(); // 도전 과제를 포함한 기본 메뉴 표시
+        }
+
+        private void AddAchievementMenu() // 기존 메인 버튼 스타일로 도전 과제 진입
+        {
+            achievementPanel = new FlightAchievementPanel(home.transform.parent, openSettings, ShowHome); // 같은 캔버스에 별도 목록 화면
+            Button entry = Instantiate(openSettings, home.transform); // 설정과 같은 클릭·포커스 스타일
+            entry.name = "Achievements"; // 타이틀의 업적 버튼 식별 이름
+            entry.onClick = new Button.ButtonClickedEvent(); // 복제한 설정 리스너 제거
+            entry.onClick.AddListener(ShowAchievements); // 실제 업적 화면의 마우스와 키 입력
+            entry.GetComponentInChildren<Text>(true).text = "도전 과제"; // 기획서 명칭의 타이틀 버튼
+            FlightCraftedUi.FitLabel(entry, 34); // 기존 메뉴 버튼과 맞춘 글자 크기
+            homeOrder = new Selectable[] { newGame, continueGame, openSettings, entry, quit }; // 기존 순서의 종료 위에 업적 배치
+            for (int index = 0; index < homeOrder.Length; index++) // 다섯 버튼의 간격 통일
+            {
+                RectTransform rect = (RectTransform)homeOrder[index].transform; // 현재 버튼의 캔버스 위치
+                rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, 116f - 74f * index); // 안내문 위에서 유지할 실제 메뉴 배치
+            }
+        }
+
+        private void ShowAchievements() // 타이틀에서 현재 로컬 업적 조회
+        {
+            FlightAudio.Play(FlightSfx.UiConfirm); // 같은 타이틀 메뉴 열기 소리
+            home.SetActive(false); // 일반 메뉴를 숨긴 상태
+            settings.SetActive(false); // 설정 패널과 동시 표시 방지
+            dialog.SetActive(false); // 확인 패널과 동시 표시 방지
+            order = achievementPanel.Show(FlightProgress.Current); // 실제 저장의 공개 항목을 키보드 순서에 포함
         }
 
         private void Update() // 키보드에서 현재 메뉴에 입력
@@ -120,7 +148,8 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void ShowHome() // 기본 페이지와 현재 이어서하기 상태
         {
-            home.SetActive(true); // 메뉴 4개 표시
+            achievementPanel.Close(); // 닫기·Esc에서 로컬 기록 화면 복귀
+            home.SetActive(true); // 종료와 도전 과제를 포함한 기본 메뉴
             settings.SetActive(false); // 보조 패널 숨김
             dialog.SetActive(false); // 현재 승인 취소
             continueGame.interactable = HasHistory(); // 저장 없으면 이어서하기 비활성

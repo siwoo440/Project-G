@@ -2301,6 +2301,14 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             Transform far = GameObject.Find("CloudLayers").transform.Find("FarClouds"); // 먼 구름층
             Vector3 nearStart = near.position; // 가까운 층의 시작 위치
             Vector3 farStart = far.position; // 먼 층의 시작 위치
+            Transform details = GameObject.Find("SkyIslands").transform.Find("OuterRouteDetails"); // 추가한 외곽 지형의 실제 씬 계층
+            LOD[] lods = details.Find("LowerTerrace1").GetComponent<LODGroup>().GetLODs(); // 임포트한 지형의 근거리와 원거리 모델
+            Assert.That(lods.Length, Is.EqualTo(2)); // 두 번째 모델의 가시성 전환
+            Assert.That(lods[0].renderers.Length, Is.GreaterThan(lods[1].renderers.Length)); // 거리별 표시량 차이
+            Transform lower = details.Find("LowerCloudBank1"); // 실제 저고도 구름층
+            Transform rift = details.Find("FirstIncidentRift"); // 첫 사건의 환경 균열 표식
+            Vector3 lowerStart = lower.localPosition; // 추가 구름층의 움직임 기준
+            Quaternion riftStart = rift.localRotation; // 균열 회전의 기존 시각
             SetKeys(Key.D); // 경계 바깥쪽으로 실제 비행
             yield return WaitFrames(45); // 비행 체적과 구름 이동 관찰
             SetKeys(); // 이동 해제
@@ -2313,6 +2321,9 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             Assert.That(nearSweep.magnitude, Is.GreaterThan(farSweep.magnitude)); // 가까운 구름층의 더 큰 반복 이동
             Assert.That(Vector3.Distance(near.position, nearStart), Is.GreaterThan(0.0001f)); // 가까운 층의 실제 이동
             Assert.That(Vector3.Distance(far.position, farStart), Is.GreaterThan(0.0001f)); // 먼 층의 실제 이동
+            Assert.That(Vector3.Distance(lower.localPosition, lowerStart), Is.GreaterThan(0.0001f)); // 새 하층 구름의 실제 이동
+            Assert.That(Quaternion.Angle(rift.localRotation, riftStart), Is.GreaterThan(0.1f)); // 첫 사건 균열의 실제 회전
+            Assert.That(details.GetComponentsInChildren<Collider>(true), Is.Empty); // 환경 연출과 비행 충돌 분리
         }
 
         [UnityTest] // 기본 부품과 시험 부품이 실제 비행에 미치는 변화
@@ -7840,6 +7851,9 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             Transform display = hud.Find("NPCDialogue/Display"); // 실제 화면 하단 대사
             Transform walker = GameObject.Find("VillageWalker").transform; // 사용자의 3D 보행 조종사
             Transform world = GameObject.Find("VillageWorld").transform; // 실제 편집 가능한 마을 계층
+            Transform architecture = world.Find("VillageArchitectureDetails"); // 새 마을 건축 장식
+            Assert.That(architecture.Find("MarketFacade"), Is.Not.Null); // 실제 상점 파사드의 씬 등록
+            Assert.That(architecture.GetComponentsInChildren<Collider>(true), Is.Empty); // 서비스 진입과 카메라 경계 보존
             var photo = world.Find("NPCDialogueCamera").GetComponent<Camera>(); // 대화에 쓰는 별도의 실제 화면
             var overhead = GameObject.Find("Village Camera").GetComponent<Camera>(); // 기존 보행 카메라
             yield return TapVillage(Key.F); // 멀리서 주민과 상호작용 시도

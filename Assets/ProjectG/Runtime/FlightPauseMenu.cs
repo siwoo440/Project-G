@@ -53,6 +53,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private bool abandon; // 이미 포기한 출격
         private bool muted; // 전체 소리 끄기
         private bool opened; // 이 메뉴가 전투를 멈춘 상태
+        private GameObject accessSettings; // 일시정지 비행 접근성 설정
         private bool changedSettings; // 실제 사용자가 변경한 저장 항목
         private float priorScale; // 일시정지 전의 전투 시간
         private bool priorAudioPause; // 일시정지 전의 음원 상태
@@ -73,6 +74,7 @@ namespace ProjectG // 프로젝트 게임 영역
             guideButton.onClick.AddListener(ShowControls); // 설정에서 조작 설명 보기
             keyTab.onClick.AddListener(ShowKeySettings); // 키 변경 탭
             audioTab.onClick.AddListener(ShowAudioSettings); // 소리와 시점 감도 탭
+            BuildAccessTab(); // 기존 표시 자산을 공유하는 비행 접근성 탭
             resetKeys.onClick.AddListener(bindings.ResetBindings); // 기본값으로 복구
             if (titleButton != null) // 메인 화면 이동이 연결된 항로
             {
@@ -302,6 +304,7 @@ namespace ProjectG // 프로젝트 게임 영역
             keyHint.text = "바꿀 동작을 고른 뒤 새 키를 누르세요."; // 조작 설정 방법
             keySettings.SetActive(true); // 조작 설정 행
             audioSettings.SetActive(false); // 다른 설정 탭 숨김
+            accessSettings.SetActive(false); // 접근성 행 숨김
         }
 
         private void ShowAudioSettings() // 실제 적용되는 소리와 시점 감도
@@ -309,6 +312,62 @@ namespace ProjectG // 프로젝트 게임 영역
             capture = -1; // 이전 설정의 입력 대기 끝
             keySettings.SetActive(false); // 키 설정 탭 숨김
             audioSettings.SetActive(true); // 소리·감도 행 표시
+            accessSettings.SetActive(false); // 접근성 행 숨김
+        }
+
+        private void BuildAccessTab() // 기존 설정 메뉴에 접근성 탭 배치
+        {
+            FlightAccessibility.RefreshProfile(); // 현재 사용자 선택의 표기
+            Button accessTab = Instantiate(keyTab, settings.transform); // 현재 탭의 한국어 글꼴과 프레임
+            accessTab.name = "AccessTab"; // 실제 접근성 탭 경로
+            accessTab.onClick = new Button.ButtonClickedEvent(); // 기존 키 탭 이벤트 제거
+            PlaceTab(keyTab, -258f); // 세 탭의 왼쪽 키 변경
+            PlaceTab(audioTab, 0f); // 가운데 음량 및 감도
+            PlaceTab(accessTab, 258f); // 오른쪽 접근성
+            accessTab.GetComponentInChildren<Text>(true).text = "접근성"; // 탭 내용 표시
+            accessTab.onClick.AddListener(ShowAccessSettings); // 새 설정 패널 표시
+            accessSettings = new GameObject("AccessSettings", typeof(RectTransform)); // 설정 행을 묶을 패널
+            RectTransform accessRect = (RectTransform)accessSettings.transform; // 같은 환경설정 좌표
+            accessRect.SetParent(settings.transform, false); // 기존 배경의 앞에 표시
+            accessRect.anchorMin = accessRect.anchorMax = new Vector2(.5f, .5f); // 정중앙의 상대 좌표
+            accessRect.anchoredPosition = Vector2.zero; // 키·소리 패널과 같은 정렬
+            accessRect.sizeDelta = new Vector2(980f, 440f); // 글자와 클릭 영역의 여유 너비
+            foreach (FlightAccessibility.Setting option in System.Enum.GetValues(typeof(FlightAccessibility.Setting))) // 모든 비행 접근성 항목
+            {
+                int index = (int)option; // 두 열에 표시하는 순서
+                Button button = Instantiate(keyTab, accessRect); // 같은 대비의 실제 클릭 항목
+                button.name = option.ToString(); // 시험과 편집에서 고정되는 메뉴 이름
+                button.onClick = new Button.ButtonClickedEvent(); // 키 변경 탭 동작 복사 방지
+                RectTransform rect = (RectTransform)button.transform; // 화면의 실제 설정 버튼 영역
+                rect.anchoredPosition = new Vector2(index % 2 == 0 ? -230f : 230f, 140f - 76f * (index / 2)); // 두 열과 네 줄
+                rect.sizeDelta = new Vector2(410f, 57f); // 항목의 긴 한국어 안내 길이
+                Text label = button.GetComponentInChildren<Text>(true); // 기존 선명한 CJK 라벨
+                FlightCraftedUi.FitLabel(button, 27); // 작은 해상도에서 줄 잘림 방지
+                label.text = FlightAccessibility.Label(option); // 현재 값과 기능 명시
+                button.onClick.AddListener(() => ChangeAccessOption(option, label)); // 실제 설정 갱신
+            }
+            accessSettings.SetActive(false); // 최초 기본 탭을 가리지 않음
+        }
+
+        private static void PlaceTab(Button button, float horizontal) // 세 설정 탭의 일정한 수평 간격
+        {
+            RectTransform rect = (RectTransform)button.transform; // 기존 높이와 기준점 유지
+            rect.anchoredPosition = new Vector2(horizontal, rect.anchoredPosition.y); // 옆 탭과 겹치지 않는 위치
+        }
+
+        private static void ChangeAccessOption(FlightAccessibility.Setting option, Text label) // 버튼의 즉시 게임 적용
+        {
+            FlightAccessibility.Next(option); // 같은 사용자 프로필에 선택 저장
+            label.text = FlightAccessibility.Label(option); // 변경한 값 바로 표시
+            FlightAudio.Play(FlightSfx.UiConfirm); // 멈춘 전투에서도 입력 알림
+        }
+
+        private void ShowAccessSettings() // 소리와 조작 설정과 분리한 탭
+        {
+            capture = -1; // 키 지정과 동시에 입력하지 않는 상태
+            keySettings.SetActive(false); // 기존 조작 설정 숨김
+            audioSettings.SetActive(false); // 기존 음량과 감도 숨김
+            accessSettings.SetActive(true); // 실제 비행 옵션 표시
         }
 
         private void AskAbandon() // 현재 출격 중단 확정 여부

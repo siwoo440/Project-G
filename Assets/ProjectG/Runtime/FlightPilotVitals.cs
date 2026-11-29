@@ -7,6 +7,7 @@ namespace ProjectG // 프로젝트 게임 영역
     {
         [SerializeField, Min(1)] private int maxHealth = 100; // 시험 출격 초기 체력
         [SerializeField, Min(0.01f)] private float hitRadius = 0.38f; // 구형 기체 피격 반경
+        internal float HitRadius => hitRadius; // 카메라 표시가 참조하는 실제 피격 반경
         [SerializeField, Min(0.01f)] private float grazeRadius = 0.90f; // 구형 근접 회피 반경
         [SerializeField, Min(0f)] private float immuneSeconds = 1f; // 피격 후 시험 무적 시간
         [SerializeField] private FlightUpgradeChoices upgrades; // 장착한 보호 장치

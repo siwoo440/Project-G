@@ -24,6 +24,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private float orbitYaw; // 둘러보기의 좌우 각도
         private float orbitPitch; // 둘러보기의 상하 각도
         private float sensitivityScale = 1f; // 게임 설정의 마우스 회전 배율
+        private bool toggledFocus; // 집중 전환 방식에서 유지한 상태
         private bool sortieEnded; // 종료 안내에서 비행과 커서 재잠금 차단
         internal event System.Action DashFinished; // 실제 돌파가 끝난 시점의 장비 효과
 
@@ -40,6 +41,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Awake() // 선택적 비행 체력 참조
         {
+            FlightAccessibility.RefreshProfile(); // 현재 장비와 별도인 사용자 접근성 설정
             TryGetComponent(out vitals); // 현재 씬의 기체 상태
             TryGetComponent(out broom); // 씬에 배치한 빗자루 부품
         }
@@ -57,6 +59,8 @@ namespace ProjectG // 프로젝트 게임 영역
             orbitYaw = 0f; // 독립 좌우 시점 초기화
             orbitPitch = 0f; // 독립 상하 시점 초기화
             IsFreeLooking = false; // 출격 시작 시 둘러보기 초기 상태
+            toggledFocus = false; // 출격 사이에 집중 전환 상태 초기화
+            IsFocusHeld = false; // 새 출격의 즉시 집중 해제
             transform.SetPositionAndRotation(position, rotation); // 시작 위치와 회전 복귀
         }
 
@@ -101,7 +105,7 @@ namespace ProjectG // 프로젝트 게임 영역
             Keyboard keyboard = Keyboard.current; // 현재 키보드
             Mouse mouse = Mouse.current; // 현재 마우스
             UpdateLook(mouse, Time.deltaTime); // 선회와 독립 시점 적용
-            IsFocusHeld = keyboard != null && bindings.Held(keyboard, FlightAction.Focus); // 현재 설정의 집중 이동
+            UpdateFocus(keyboard); // 재지정한 키의 홀드·토글 처리
             if (dashRemaining > 0f) // 고유기의 짧은 독립 돌파
             {
                 float interval = Mathf.Min(dashRemaining, Time.deltaTime); // 현재 돌파의 남은 시간
@@ -152,6 +156,21 @@ namespace ProjectG // 프로젝트 게임 영역
             return Vector3.ClampMagnitude(new Vector3(lateral, vertical, depth), 1f); // 동시 입력의 최고 속도 유지
         }
 
+        private void UpdateFocus(Keyboard keyboard) // 확정된 두 집중 입력 방식
+        {
+            if (!FlightAccessibility.ToggleFocus) // 기본 홀드 방식
+            {
+                toggledFocus = false; // 이전에 쓰던 토글 상태 제거
+                IsFocusHeld = keyboard != null && bindings.Held(keyboard, FlightAction.Focus); // 누르는 동안 집중
+                return; // 이번 프레임에 홀드 상태 적용
+            }
+            if (keyboard != null && bindings.Pressed(keyboard, FlightAction.Focus)) // 재지정한 집중 키의 새 입력
+            {
+                toggledFocus = !toggledFocus; // 한 번 누를 때마다 집중 전환
+            }
+            IsFocusHeld = toggledFocus; // 이동·사격이 공통 참조할 집중 상태
+        }
+
         private void UpdateLook(Mouse mouse, float seconds) // 마우스 시점 처리
         {
             if (!HasPointerControl && Application.isFocused && mouse != null && mouse.leftButton.wasPressedThisFrame) // 게임 창 재선택
@@ -162,6 +181,8 @@ namespace ProjectG // 프로젝트 게임 영역
             }
 
             Vector2 look = HasPointerControl && mouse != null ? mouse.delta.ReadValue() * (mouseSensitivity * sensitivityScale) : Vector2.zero; // 설정된 프레임 회전 입력
+            look.x *= FlightAccessibility.XDirection; // 수평 시점의 반전 옵션
+            look.y *= FlightAccessibility.VerticalScale * FlightAccessibility.YDirection; // 세로 감도와 반전
             IsFreeLooking = HasPointerControl && mouse != null && mouse.middleButton.isPressed; // 휠 버튼 독립 시점
             if (IsFreeLooking) // 진행 방향과 분리된 카메라 입력
             {

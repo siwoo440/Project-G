@@ -54,9 +54,11 @@ namespace ProjectG // 프로젝트 게임 영역
 
             Vector3 currentPilot = targetPosition.position; // 이 프레임의 공통 기체 좌표
             float elapsed = Time.deltaTime; // 같은 프레임 시간 한 번만 조회
+            bool contrast = FlightAccessibility.HighContrast; // 현재 탄막 전체의 대비 설정
             int index = 0; // 첫 활성 탄부터 같은 발사 순서
             while (index < active.Count) // 회수하지 않은 다음 탄도 처리
             {
+                active[index].SetContrast(contrast); // 공유 상태가 달라질 때만 렌더 적용
                 if (!target.IsDefeated && active[index].Advance(target, currentPilot, elapsed)) // 피격·지형·수명 후 계속 가능한 탄
                 {
                     index++; // 기존 배열에서 다음 탄
@@ -93,6 +95,7 @@ namespace ProjectG // 프로젝트 게임 영역
             FlightThreatBolt bolt = idle.Count > 0 ? idle.Pop() : CreateBolt(); // 이미 회수한 물리 객체 우선 사용
             bolt.Location.SetPositionAndRotation(position, Quaternion.LookRotation(direction)); // 적탄의 출발 위치와 실제 방향
             bolt.Begin(targetPosition.position, speed, damage, pattern, canCancel, canAbsorb); // 적탄별 상호작용과 수명·외형
+            bolt.SetContrast(FlightAccessibility.HighContrast); // 첫 표시부터 설정 밝기를 사용
             active.Add(bolt); // 활성 목록에서 같은 발사 순서 유지
             bolt.View.SetActive(true); // 기존 씬 오브젝트 표시
             return true; // 새 탄 발사 확인

@@ -15,6 +15,8 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private MeshFilter renderMesh; // 씬에서 보이는 탄의 메시
         [SerializeField] private MeshRenderer renderSurface; // 탄의 공유 재질
         [SerializeField] private Appearance[] appearances = System.Array.Empty<Appearance>(); // 패턴 열거 순서의 에셋
+        private MaterialPropertyBlock contrastProperties; // 적탄만의 표시 색과 발광
+        private bool contrasting; // 이전 프레임의 실제 대비 설정
         private FlightThreatPattern? lastAppearance; // 이전 발사에 적용한 외형
         [SerializeField, Min(0.01f)] private float radius = 0.10f; // 시험 적탄의 실제 반경
         [SerializeField, Min(1)] private int damage = 20; // 시험 적탄의 피해
@@ -68,6 +70,43 @@ namespace ProjectG // 프로젝트 게임 영역
             renderSurface.sharedMaterial = look.material; // 새 재질 인스턴스 생성 방지
             visual.localScale = look.scale; // 3D 화면에서 패턴별 다른 폭과 길이
             lastAppearance = pattern; // 같은 종류로 회수한 탄의 중복 작업 제거
+            ApplyContrast(contrasting); // 재사용한 탄의 새 공유 재질 기준
+        }
+
+        internal void SetContrast(bool enabled) // 화면 설정을 바꾼 순간에만 외형 갱신
+        {
+            if (enabled != contrasting) // 이전 표시 상태와 다른 값
+            {
+                contrasting = enabled; // 현재 설정의 시각 상태 기억
+                ApplyContrast(enabled); // 물리와 상관없는 색·밝기 조정
+            }
+        }
+
+        private void ApplyContrast(bool enabled) // 패턴별 색을 유지한 밝기 강조
+        {
+            Material material = renderSurface != null ? renderSurface.sharedMaterial : null; // 실제 주황·자홍·청록·보라 표면
+            if (material == null) // 구형 프리팹의 표시 참조 없음
+            {
+                return; // 실제 탄환 판정의 독립 유지
+            }
+            if (!enabled) // 기본 대비로 복구
+            {
+                renderSurface.SetPropertyBlock(null); // 원본 재질의 색과 발광 복원
+                return; // 새 렌더 인스턴스 없음
+            }
+            contrastProperties ??= new MaterialPropertyBlock(); // 인스턴스별 재질 복제 방지
+            contrastProperties.Clear(); // 재사용한 패턴의 이전 색 제거
+            if (material.HasProperty("_BaseColor")) // 기존 패턴의 표면색
+            {
+                Color baseColor = material.GetColor("_BaseColor"); // 기획한 탄의 고유 색상
+                contrastProperties.SetColor("_BaseColor", Color.Lerp(baseColor, Color.white, .28f)); // 밝은 배경에서도 경계 읽기
+            }
+            if (material.HasProperty("_EmissionColor")) // 기존 패턴의 발광색
+            {
+                Color emission = material.GetColor("_EmissionColor"); // 원본 색상 성분 확인
+                contrastProperties.SetColor("_EmissionColor", emission * 1.45f); // 원래 모양과 색군을 유지한 강조
+            }
+            renderSurface.SetPropertyBlock(contrastProperties); // 실제 렌더러에만 시각 설정 전달
         }
 
         internal bool Advance(FlightPilotVitals vitals, Vector3 currentPilot, float elapsed) // 현재 경로의 적탄이 계속 살아 있는지 판정

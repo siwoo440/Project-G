@@ -40,11 +40,21 @@ namespace ProjectG // 프로젝트 게임 영역
         private int localRunStartGrazes; // 본편 이전의 그레이즈를 제외할 기준
         private FlightLocalAchievement localRunFlags; // 이번 본편의 초기 시험 업적
 
-        public int Health { get; private set; } // 현재 출격 체력
+        public int Health
+        {
+            get; private set;
+        } // 현재 출격 체력
         public int MaxHealth => maxHealth + capacityBonus; // 임시 성장까지 포함한 최대 체력
-        public int Grazes { get; private set; } // 유효한 근접 회피 수
+        internal float CollisionRadius => hitRadius; // 반경 결과 선택
+        public int Grazes
+        {
+            get; private set;
+        } // 유효한 근접 회피 수
         public bool IsDefeated => Health <= 0; // 비행 실패 상태
-        public int ItemShield { get; private set; } // 아이템의 남은 방어 횟수
+        public int ItemShield
+        {
+            get; private set;
+        } // 아이템의 남은 방어 횟수
         internal int EquipmentShield => equipmentShield.Total(Time.time); // 만료를 반영한 장비 보호막 잔여량
         public event System.Action Grazed; // 유효한 근접 회피 발생 알림
         internal FlightSortieAchievementEvidence LocalAchievementEvidence => new FlightSortieAchievementEvidence(localRunTracked, localRunHit, localRunFlags); // 정상 결과에서 저장할 이번 출격의 근거

@@ -3,6 +3,14 @@ using UnityEngine; // 씬에서 지정하는 풀 크기와 실제 위치
 
 namespace ProjectG // 프로젝트 게임 영역
 {
+    internal sealed class FlightStoryThreatShot // 스토리 실행 자료형
+    {
+        public Vector3 Position, Direction; // 스토리 실행 값
+        public FlightStoryShotPlan Plan; // 계획 값
+        public FlightStoryCombatant Owner; // 스토리 실행 값
+        public bool CanCancel = true, CanAbsorb; // 스토리 실행 값
+    }
+
     [DefaultExecutionOrder(110)] // 기체 이동과 카메라 이후에 탄막 판정
     [DisallowMultipleComponent] // 풀 오브젝트 한 곳에서 적탄 관리
     public sealed class FlightThreatPool : MonoBehaviour // 활성 탄막의 재사용과 일괄 갱신
@@ -28,15 +36,30 @@ namespace ProjectG // 프로젝트 게임 영역
         private Stack<FlightThreatBolt> idle; // 즉시 재사용할 비활성 탄
         private Transform targetPosition; // 한 프레임에 한 번만 읽을 비행체 위치
         private readonly List<CancelRequest> pendingCancels = new(); // 충돌 처리 중 발생한 지연 소거
+        private sealed class StoryFlight // 스토리 실행 자료형
+        {
+            internal FlightStoryThreatShot Shot; // 스토리 실행 값
+            internal FlightStoryReservation Reservation; // 예약 값
+            internal float Age, Delay, FirstStep = -1f; // 지연 값
+            internal bool NeedsLaunchReset; // 스토리 실행 값
+            internal Vector3 PreviousPilot; // 조종사 값
+        }
+        private readonly Dictionary<FlightThreatBolt, StoryFlight> storyFlights = new Dictionary<FlightThreatBolt, StoryFlight>(); // 스토리 실행 값
+        private FlightStoryBurstBudget storyBudget; // 발사 묶음 예산 값
+        private readonly HashSet<FlightStoryCombatant> pendingOwnerReturns = new HashSet<FlightStoryCombatant>(); // 대기 값
+        private bool advancing, pendingReturnAll; // 대기 값
 
         public int Capacity => capacity; // 편집 가능한 탄 수 한도
         public int ActiveCount => active.Count; // 현재 이동하는 탄 수
         public int CreatedCount => active.Count + idle.Count; // 생성 개체의 전체 수
+        public int ReservedStoryCount => storyBudget == null ? 0 : storyBudget.Pending; // 개수 결과 선택
+        public int StoryEpoch => storyBudget == null ? 0 : storyBudget.Epoch; // 세대 결과 선택
 
         private void Awake() // 현재 씬의 미리 생성 수
         {
             active = new List<FlightThreatBolt>(capacity); // 활성 개체 증가 때 추가 할당 방지
             idle = new Stack<FlightThreatBolt>(capacity); // 사용한 탄 회수 공간 사전 준비
+            storyBudget = new FlightStoryBurstBudget(capacity, Mathf.Min(96, capacity)); // 예산 값 갱신
             targetPosition = target.transform; // 다음 프레임의 기체 위치 캐시
             int count = Mathf.Min(capacity, warmCount); // 전체 한도를 넘지 않는 초기 크기
             for (int index = 0; index < count; index++) // 출격 전에 먼저 재사용할 탄
@@ -56,9 +79,19 @@ namespace ProjectG // 프로젝트 게임 영역
             float elapsed = Time.deltaTime; // 같은 프레임 시간 한 번만 조회
             bool contrast = FlightAccessibility.HighContrast; // 현재 탄막 전체의 대비 설정
             int index = 0; // 첫 활성 탄부터 같은 발사 순서
+            advancing = true; // 스토리 실행 값 갱신
             while (index < active.Count) // 회수하지 않은 다음 탄도 처리
             {
-                active[index].SetContrast(contrast); // 공유 상태가 달라질 때만 렌더 적용
+                if (pendingReturnAll)
+                    break; // 대기 조건 확인
+                FlightThreatBolt current = active[index]; // 이번 프레임의 실제 풀 원소
+                current.SetContrast(contrast); // 기존 접근성 고대비를 스토리 적탄에도 적용
+                if (storyFlights.TryGetValue(current, out StoryFlight story)) // 현재 조건 확인
+                {
+                    if (AdvanceStory(index, current, story, currentPilot, elapsed))
+                        index++; // 현재 조종사 조건 확인
+                    continue; // 다음 항목 진행
+                }
                 if (!target.IsDefeated && active[index].Advance(target, currentPilot, elapsed)) // 피격·지형·수명 후 계속 가능한 탄
                 {
                     index++; // 기존 배열에서 다음 탄
@@ -68,6 +101,16 @@ namespace ProjectG // 프로젝트 게임 영역
                     Recycle(index); // 뺀 자리에 온 다음 탄을 이어서 검사
                 }
             }
+            advancing = false; // 스토리 실행 값 갱신
+            if (pendingReturnAll) // 대기 조건 확인
+            {
+                pendingReturnAll = false; // 대기 값 갱신
+                ReturnAll(); // 스토리 실행 처리
+                return; // 현재 처리 종료
+            }
+            foreach (FlightStoryCombatant owner in pendingOwnerReturns)
+                ReturnStoryOwner(owner); // 대기 순회
+            pendingOwnerReturns.Clear(); // 클리어 처리
             foreach (CancelRequest request in pendingCancels) // 현재 적탄 순회가 모두 끝난 뒤
             {
                 CancelWithin(request.Origin, request.Radius, request.Maximum); // 소거 가능한 적탄만 안전하게 회수
@@ -87,7 +130,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal bool TryFire(Vector3 position, Vector3 direction, float speed, int damage, FlightThreatPattern pattern, bool canCancel, bool canAbsorb) // 상쇄와 흡수 허용을 분리한 실제 적탄 발사
         {
-            if (target.IsDefeated || active.Count >= capacity || speed <= 0f || direction.sqrMagnitude < 0.0001f) // 살아 있는 기체와 유효한 속도·방향
+            if (target.IsDefeated || active.Count + ReservedStoryCount >= capacity || speed <= 0f || direction.sqrMagnitude < 0.0001f) // 예약된 분열 자식의 물리 슬롯도 보존
             {
                 return false; // 잘못된 탄창 또는 용량 초과를 건너뜀
             }
@@ -103,11 +146,160 @@ namespace ProjectG // 프로젝트 게임 영역
 
         public void ReturnAll() // 재출격 또는 보스 패턴 종료의 일괄 회수
         {
+            if (advancing) // 스토리 실행 조건 확인
+            {
+                storyBudget?.Clear(); // 클리어 처리
+                pendingReturnAll = true; // 대기 값 갱신
+                return; // 현재 처리 종료
+            }
             pendingCancels.Clear(); // 이전 전투에서 예약한 소거가 새 탄에 적용되지 않음
+            pendingOwnerReturns.Clear(); // 클리어 처리
+            storyBudget?.Clear(); // 이전 세대의 지연 분열 예약 무효화
             for (int index = active.Count - 1; index >= 0; index--) // 활성 탄의 뒤부터 처리
             {
                 Recycle(index); // 같은 활성 탄을 두 번 회수하지 않음
             }
+        }
+
+        internal bool TryFireStoryBurst(IReadOnlyList<FlightStoryThreatShot> shots) // 발사 묶음 처리
+        {
+            if (shots == null || shots.Count == 0 || target == null || target.IsDefeated)
+                return false; // 대상 조건 확인
+            int count = 0; // 개수 값 구성
+            for (int i = 0; i < shots.Count; i++) // 개수 순회
+            {
+                FlightStoryThreatShot shot = shots[i]; // 스토리 실행 값 구성
+                if (!ValidStoryShot(shot))
+                    return false; // 유효 조건 확인
+                if (count > 96 - shot.Plan.ReservationCount)
+                    return false; // 예약 개수 조건 확인
+                count += shot.Plan.ReservationCount; // 개수 값 갱신
+            }
+            FlightStoryReservation reservation = storyBudget.TryReserve(count, active.Count); // 개수 값 구성
+            if (reservation == null)
+                return false; // 예약 조건 확인
+            // Every parameter and the complete logical burst were validated before creating any shot.
+            for (int i = 0; i < shots.Count; i++)
+                SpawnStory(shots[i], reservation); // 예약 순회
+            return true; // 현재 조건 충족
+        }
+
+        internal void ReturnStoryOwner(FlightStoryCombatant owner) // 스토리 실행 처리
+        {
+            if (advancing) // 스토리 실행 조건 확인
+            {
+                pendingOwnerReturns.Add(owner); // 대기 처리
+                return; // 현재 처리 종료
+            }
+            for (int index = active.Count - 1; index >= 0; index--) // 개수 순회
+            {
+                if (storyFlights.TryGetValue(active[index], out StoryFlight flight) && flight.Shot.Owner == owner)
+                    Recycle(index); // 활성 조건 확인
+            }
+        }
+
+        internal FlightStoryCombatant StoryOwnerOf(FlightThreatBolt bolt) // 스토리 실행 처리
+        {
+            return bolt != null && storyFlights.TryGetValue(bolt, out StoryFlight flight) ? flight.Shot.Owner : null; // 값 결과 반환
+        }
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value); // 값 결과 선택
+        private static bool Finite(Vector3 value) => Finite(value.x) && Finite(value.y) && Finite(value.z); // 값 결과 선택
+
+        private static bool ValidStoryShot(FlightStoryThreatShot shot) // 유효 처리
+        {
+            if (shot == null || shot.Plan == null || !Finite(shot.Position) || !Finite(shot.Direction) || shot.Direction.sqrMagnitude < 0.0001f)
+                return false; // 계획 조건 확인
+            FlightStoryShotPlan plan = shot.Plan; // 계획 값 구성
+            if (!Finite(plan.Speed) || plan.Speed <= 0f || plan.Damage <= 0 || plan.ChildYaw == null || !Finite(plan.LaunchDelay) || plan.LaunchDelay < 0f || !Finite(plan.TurnDegrees) || !Finite(plan.TurnSeconds) || plan.TurnSeconds < 0f || !Finite(plan.SplitAfter))
+                return false; // 계획 조건 확인
+            if (plan.ChildYaw.Length > 0 && (plan.SplitAfter <= 0f || !Finite(plan.ChildSpeed) || plan.ChildSpeed <= 0f))
+                return false; // 계획 조건 확인
+            foreach (float yaw in plan.ChildYaw)
+            if (!Finite(yaw))
+                return false; // 계획 순회
+            return plan.Visual >= 0 && plan.Visual <= 3; // 계획 결과 반환
+        }
+
+        private FlightThreatBolt SpawnStory(FlightStoryThreatShot shot, FlightStoryReservation reservation, float firstStep = -1f, Vector3? startPilot = null) // 예약 처리
+        {
+            if (!storyBudget.Commit(reservation, 1))
+                return null; // 예약 조건 확인
+            FlightThreatBolt bolt = idle.Count > 0 ? idle.Pop() : CreateBolt(); // 개수 값 구성
+            Vector3 direction = shot.Direction.normalized; // 스토리 실행 값 구성
+            Vector3 up = Mathf.Abs(Vector3.Dot(direction, Vector3.up)) > 0.95f ? Vector3.right : Vector3.up; // 스토리 실행 값 구성
+            bolt.Location.SetPositionAndRotation(shot.Position, Quaternion.LookRotation(direction, up)); // 스토리 실행 처리
+            Vector3 pilotAtStart = startPilot ?? targetPosition.position; // 시작 조종사 값 구성
+            bolt.Begin(pilotAtStart, shot.Plan.Speed, shot.Plan.Damage, (FlightThreatPattern)shot.Plan.Visual, shot.CanCancel, shot.CanAbsorb); // 조종사 시작 처리
+            active.Add(bolt); // 활성 처리
+            storyFlights.Add(bolt, new StoryFlight { Shot = shot, Reservation = reservation, Delay = shot.Plan.LaunchDelay, NeedsLaunchReset = shot.Plan.LaunchDelay > 0f, FirstStep = firstStep, PreviousPilot = pilotAtStart }); // 조종사 시작 값 구성
+            bolt.View.SetActive(true); // 활성 처리
+            return bolt; // 스토리 실행 결과 반환
+        }
+
+        private bool AdvanceStory(int index, FlightThreatBolt bolt, StoryFlight story, Vector3 pilotPosition, float delta) // 경과량 처리
+        {
+            if (target.IsDefeated || pendingOwnerReturns.Contains(story.Shot.Owner) || (story.Shot.Owner != null && !story.Shot.Owner.CanThreaten)) // 대기 조건 확인
+            {
+                Recycle(index); // 스토리 실행 처리
+                return false; // 현재 조건 불충족
+            }
+            float remaining = story.FirstStep >= 0f ? story.FirstStep : delta; // 경과량 값 구성
+            story.FirstStep = -1f; // 스토리 실행 값 갱신
+            Vector3 pilotAtStart = story.PreviousPilot; // 조종사 시작 값 구성
+            if (story.Delay > 0f) // 지연 조건 확인
+            {
+                float waited = Mathf.Min(story.Delay, remaining); // 잔여 값 구성
+                if (remaining > 0f)
+                    pilotAtStart = Vector3.Lerp(pilotAtStart, pilotPosition, waited / remaining); // 조종사 시작 조건 확인
+                story.Delay -= waited; // 지연 값 갱신
+                remaining -= waited; // 잔여 값 갱신
+                if (remaining <= 0f)
+                {
+                    story.PreviousPilot = pilotPosition;
+                    return true;
+                } // 조종사 조건 확인
+            }
+            if (story.NeedsLaunchReset) // 스토리 실행 조건 확인
+            {
+                // The projectile's lifetime and pilot sweep begin when its visible warning ends.
+                bolt.Begin(pilotAtStart, story.Shot.Plan.Speed, story.Shot.Plan.Damage, (FlightThreatPattern)story.Shot.Plan.Visual, story.Shot.CanCancel, story.Shot.CanAbsorb); // 조종사 시작 처리
+                story.NeedsLaunchReset = false; // 스토리 실행 값 갱신
+            }
+            FlightStoryShotPlan plan = story.Shot.Plan; // 계획 값 구성
+            float duration = plan.ChildYaw.Length > 0 ? Mathf.Min(remaining, Mathf.Max(0f, plan.SplitAfter - story.Age)) : remaining; // 잔여 값 구성
+            float turning = Mathf.Min(duration, Mathf.Max(0f, plan.TurnSeconds - story.Age)); // 초 값 구성
+            if (turning > 0f && plan.TurnDegrees != 0f)
+                bolt.Location.rotation = Quaternion.AngleAxis(plan.TurnDegrees * turning, Vector3.up) * bolt.Location.rotation; // 계획 조건 확인
+            Vector3 pilotAtEnd = remaining > 0f ? Vector3.Lerp(pilotAtStart, pilotPosition, duration / remaining) : pilotAtStart; // 조종사 시작 값 구성
+            if (duration > 0f && !bolt.Advance(target, pilotAtEnd, duration)) // 조종사 종료 조건 확인
+            {
+                Recycle(index); // 스토리 실행 처리
+                return false; // 현재 조건 불충족
+            }
+            story.PreviousPilot = pilotAtEnd; // 조종사 값 갱신
+            story.Age += duration; // 스토리 실행 값 갱신
+            if (plan.ChildYaw.Length == 0 || story.Age + 0.00001f < plan.SplitAfter)
+                return true; // 계획 조건 확인
+            Vector3 position = bolt.Location.position; // 스토리 실행 값 구성
+            Quaternion basis = bolt.Location.rotation; // 스토리 실행 값 구성
+            storyFlights.Remove(bolt); // Keep the child entitlement while the parent is recycled.
+            Recycle(index); // 스토리 실행 처리
+            for (int child = 0; child < plan.ChildYaw.Length; child++) // 계획 순회
+            {
+                var childPlan = new FlightStoryShotPlan { Speed = plan.ChildSpeed, Damage = plan.Damage, Visual = 1 }; // 피해 값 구성
+                var shot = new FlightStoryThreatShot // 스토리 실행 값 구성
+                {
+                    Position = position, // 스토리 실행 값 갱신
+                    Direction = basis * (Quaternion.Euler(0f, plan.ChildYaw[child], 0f) * Vector3.forward), // 스토리 실행 값 갱신
+                    Plan = childPlan, // 계획 값 갱신
+                    Owner = story.Shot.Owner, // 스토리 실행 값 갱신
+                    CanCancel = story.Shot.CanCancel, // 스토리 실행 값 갱신
+                    CanAbsorb = story.Shot.CanAbsorb // 스토리 실행 값 갱신
+                };
+                SpawnStory(shot, story.Reservation, Mathf.Max(0f, remaining - duration), pilotAtEnd); // 조종사 종료 처리
+            }
+            return false; // 현재 조건 불충족
         }
 
         public int ClearInView(Camera view) // 실제 화면에서만 가능한 적탄 지우기
@@ -202,6 +394,12 @@ namespace ProjectG // 프로젝트 게임 영역
         private void Recycle(int index) // 현재 활성 슬롯을 한번 비우고 객체 재사용
         {
             FlightThreatBolt bolt = active[index]; // 같은 발의 실제 객체
+            if (storyFlights.TryGetValue(bolt, out StoryFlight flight)) // 값 조건 확인
+            {
+                if (flight.Shot.Plan.ChildYaw.Length > 0)
+                    storyBudget.Release(flight.Reservation, flight.Shot.Plan.ChildYaw.Length); // 계획 조건 확인
+                storyFlights.Remove(bolt); // 스토리 실행 처리
+            }
             active.RemoveAt(index); // 이후의 발사 순서도 그대로 유지
             bolt.View.SetActive(false); // 화면에서 제거
             idle.Push(bolt); // 다음 패턴에서 재사용

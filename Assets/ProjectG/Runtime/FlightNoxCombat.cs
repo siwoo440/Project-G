@@ -17,7 +17,10 @@ namespace ProjectG // 프로젝트 게임 영역
         private float pulseEnd; // 종료 시각
         private int precisionGrazes; // 카드 적용 뒤 다음 추가 표식까지의 누적 회피
 
-        public int Marks { get; private set; } // HUD와 고유기에서 공유하는 반격 표식
+        public int Marks
+        {
+            get; private set;
+        } // HUD와 고유기에서 공유하는 반격 표식
 
         private void OnEnable() // 실전의 실제 정상 그레이즈 수신
         {
@@ -67,7 +70,7 @@ namespace ProjectG // 프로젝트 게임 영역
             pool.ClearWithin(pulseOrigin, Radius); // 가까운 일반 탄만 소거
             foreach (FlightEnemy enemy in FindObjectsByType<FlightEnemy>(FindObjectsSortMode.None)) // 구체 범위와 비교할 실제 마물
             {
-                if ((enemy.transform.position - pulseOrigin).sqrMagnitude <= Radius * Radius) // 고도도 포함한 실제 반경
+                if (enemy.IsCombatTarget && (enemy.transform.position - pulseOrigin).sqrMagnitude <= Radius * Radius) // 고도도 포함한 실제 반경
                 {
                     enemy.ReceiveHit(150); // 경계 안 마물의 시험 피해
                 }

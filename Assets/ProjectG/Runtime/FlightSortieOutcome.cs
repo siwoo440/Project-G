@@ -23,6 +23,20 @@ namespace ProjectG // 프로젝트 게임 영역
         internal readonly bool NewRecord; // 이번 성공으로 단축한 기록
         internal readonly int ChapterMission; // 같은 임무로 다시 진입할 번호
         internal readonly bool ChapterSaved; // 실제 임무 기록 저장 성공
+        internal string StoryStageId
+        {
+            get; private set;
+        } // 구간 ID 값
+        internal FlightStoryPlayMode StoryPlayMode
+        {
+            get; private set;
+        } // 모드 값
+
+        internal void AttachStory(string stageId, FlightStoryPlayMode mode) // 구간 ID 처리
+        {
+            StoryStageId = stageId; // 구간 ID 값 갱신
+            StoryPlayMode = mode; // 모드 값 갱신
+        }
 
         internal FlightSortieReport(bool cleared, FlightBroomPilot pilot, float combat, float total, long score, int defeats, int grazes, int level, FlightProgressReceipt receipt, bool bossRush = false, int bestTime = 0, bool newRecord = false, int chapterMission = 0, bool chapterSaved = false, FlightSortieMode practiceMode = FlightSortieMode.Story) // 결과로 전달할 동결 값
         {
@@ -73,7 +87,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void LateUpdate() // 기존 전투 점수와 최종 시계 이후 종료 확인
         {
-            if (!stage.IsStageComplete && !pilot.IsDefeated) // 이번 출격이 아직 진행 중
+            if (!stage.IsStageComplete && !pilot.IsDefeated && !stage.IsStoryFailure) // 구조 대상 실패도 실제 결과 경로로 연결
             {
                 if (snapshot != null) // 기존 일시정지의 다시하기로 상태가 복원된 경우
                 {
@@ -101,6 +115,15 @@ namespace ProjectG // 프로젝트 게임 영역
             bool cleared = stage.IsStageComplete && !pilot.IsDefeated; // 실제 전투 성공 여부
             FlightBroomPilot current = weapon.ActivePilot; // 스킬·장비의 실제 조종사
             FlightProgressReceipt receipt = stage.Conclude(cleared); // 결과 보기 전에 보상과 완료 ID를 함께 저장
+            if (stage.StoryNeedsReceipt) // 영수증 조건 확인
+            {
+                heading.text = "정산 기록 저장을 기다리고 있습니다."; // 스토리 실행 값 갱신
+                flight.SetSortieEnded(true); // 스토리 실행 처리
+                panel.SetActive(true); // 활성 처리
+                open.interactable = false; // 스토리 실행 값 갱신
+                return; // 현재 처리 종료
+            }
+            open.interactable = true; // 스토리 실행 값 갱신
             bool rush = stage.IsBossRush; // 종료한 실제 보스 모드
             bool newRecord = rush && cleared && FlightBossRushRecords.TryRecord(current, stage.ElapsedSeconds); // 두 보스를 모두 격파한 전투 기록
             int bestTime = rush ? FlightBossRushRecords.Best(current) : 0; // 보스 모드의 조종사별 최고 기록
@@ -108,6 +131,10 @@ namespace ProjectG // 프로젝트 게임 영역
             bool saved = mission != 0 && cleared && FlightProgress.Current.CompleteChapter(mission); // 정상 성공일 때만 진행 기록
             FlightSortieMode practiceMode = stage.IsBossPractice ? stage.Mode : FlightSortieMode.Story; // 연습 결과에만 전달할 보스 종류
             snapshot = new FlightSortieReport(cleared, current, stage.ElapsedSeconds, stage.TotalSeconds, score.Total, score.DefeatCount, pilot.Grazes, experience.Level, receipt, rush, bestTime, newRecord, mission, saved, practiceMode); // 결과에 복제할 확정값
+            if (stage.Story != null) // 새 시나리오 출격의 다시하기 정보
+            {
+                snapshot.AttachStory(stage.Story.Stage.id, stage.Story.PlayMode); // 같은 구간과 모드 보존
+            }
             string mode = stage.IsBossPractice ? FlightSortieChoice.BossPracticeName(practiceMode) : rush ? "보스 러시" : stage.IsExpedition ? "탐험 전투" : mission != 0 ? $"제1장 1-{mission}" : "출격"; // 결과에서 구분할 전투 방식
             heading.text = $"{mode} {(cleared ? "완료" : "실패")}"; // 전투에 표시할 실제 결과
             if (stage.IsExpedition) // 실제 교전과 최종 전투 종료를 한 번 반영

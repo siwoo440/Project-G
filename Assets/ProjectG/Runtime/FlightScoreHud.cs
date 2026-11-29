@@ -21,8 +21,14 @@ namespace ProjectG // 프로젝트 게임 영역
         private int nextSlot; // 다음 획득에 재사용할 슬롯
         private int activeCount; // 현재 수명이 남은 숫자 개수
 
-        public long Total { get; private set; } // 이번 출격의 누적 점수
-        public int DefeatCount { get; private set; } // 결과에 표시할 실제 격파 마물 수
+        public long Total
+        {
+            get; private set;
+        } // 이번 출격의 누적 점수
+        public int DefeatCount
+        {
+            get; private set;
+        } // 결과에 표시할 실제 격파 마물 수
 
         private void Awake() // 씬에 배치한 각 획득 숫자의 시작 위치 보관
         {
@@ -57,6 +63,23 @@ namespace ProjectG // 프로젝트 게임 영역
                     enemy.Defeated -= OnDefeated; // 처치 구독 해제
                 }
             }
+        }
+
+        internal void RegisterStorySource(FlightEnemy enemy) // 적 처리
+        {
+            if (enemy == null || System.Array.IndexOf(rewardSources, enemy) >= 0)
+                return; // 적 조건 확인
+            System.Array.Resize(ref rewardSources, rewardSources.Length + 1); // 보상 처리
+            rewardSources[rewardSources.Length - 1] = enemy; // 적 값 구성
+            if (isActiveAndEnabled)
+                enemy.Defeated += OnDefeated; // 적 조건 확인
+        }
+
+        internal void UnregisterStorySource(FlightEnemy enemy) // 적 처리
+        {
+            if (enemy != null)
+                enemy.Defeated -= OnDefeated; // 적 조건 확인
+            rewardSources = System.Array.FindAll(rewardSources, value => value != null && value != enemy); // 값 결과 선택
         }
 
         internal void ResetRun() // 출격을 다시 시작할 때 점수 초기화

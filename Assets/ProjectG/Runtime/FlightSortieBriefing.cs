@@ -40,9 +40,20 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private FlightExpeditionMap map; // 임시 경로·상점·저장 지도
         private FlightBroomPilot pilot; // 선택 화면의 현재 조종사
         private bool moving; // 중복 씬 전환 방지
+        private FlightStoryMenu storyMenu; // 스토리 실행 값
 
         private void Start() // 두 개의 검증된 캐릭터와 저장 흐름
         {
+            storyMenu = gameObject.AddComponent<FlightStoryMenu>(); // 실제 출격 준비의 본편 임무 목록
+            storyMenu.Initialize(ready.transform.parent, editGear); // 기존 캔버스와 버튼·글꼴 사용
+            Button openStory = Instantiate(firstSortieGuide, ready.transform); // 같은 크기와 양식의 메뉴 진입
+            openStory.name = "OpenStory"; // 실제 씬의 본편 임무 버튼
+            var storyRect = (RectTransform)openStory.transform; // 출격 준비 영역의 배치
+            storyRect.anchoredPosition = new Vector2(362f, -279f); // 첫 비행 안내 아래 본편 진입
+            openStory.GetComponentInChildren<Text>(true).text = "본편 임무 (F7)"; // 클릭과 키보드의 같은 기능 안내
+            FlightCraftedUi.FitLabel(openStory, 26); // 작은 화면의 한글 글자 폭 보정
+            openStory.onClick = new Button.ButtonClickedEvent(); // 첫 비행 안내의 기존 리스너 제외
+            openStory.onClick.AddListener(OpenStoryMenu); // 같은 본편 임무 메뉴 열기
             Time.timeScale = 1f; // 메인 화면과 같이 실제 메뉴 시간
             AudioListener.pause = false; // 탐험 전투를 일시정지한 뒤 돌아오면 메뉴 소리 복원
             Cursor.lockState = CursorLockMode.None; // UI 마우스 포인터
@@ -87,6 +98,16 @@ namespace ProjectG // 프로젝트 게임 영역
             }
         }
 
+        private void OpenStoryMenu() // 출격 준비의 버튼과 키보드 공통 진입
+        {
+            if (moving || !ready.activeSelf || storyMenu.IsOpen) // 이미 열린 화면과 씬 이동 중 입력 차단
+            {
+                return; // 현재 준비 화면 보존
+            }
+            FlightAudio.Play(FlightSfx.UiConfirm); // 기존 준비 화면과 동일한 메뉴 확인음
+            storyMenu.Open(pilot); // 장면을 선택하는 현재 조종사 전달
+        }
+
         private void StartMagicTraining(CraftedSpellRecipe recipe) // 편집 중인 조합의 독립 자유 연습
         {
             if (moving || recipe == null || editor.HasPreview) // 중복 전환과 내장 연습 씬 충돌 방지
@@ -105,6 +126,11 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 return; // 추가 출발 없음
             }
+            if (storyMenu != null && storyMenu.IsOpen) // 열린 임무 메뉴에만 입력 전달
+            {
+                storyMenu.HandleKeys(keyboard); // 임무와 장면 이동 및 모달 닫기
+                return; // 출격 준비의 입력 차단
+            }
             if (editor.gameObject.activeSelf && editor.HandlePreviewKey(keyboard)) // 내장 비행의 포커스와 화면 전환 우선 처리
             {
                 return; // 같은 키로 제작 화면을 닫거나 출격하지 않음
@@ -116,6 +142,11 @@ namespace ProjectG // 프로젝트 게임 영역
             if (incident != null && incident.HandleArchiveKey(keyboard, ready.activeSelf)) // 첫 사건 창 열람에 우선 키 전달
             {
                 return; // 기록 표시 중 출발·장비 키 처리하지 않음
+            }
+            if (ready.activeSelf && keyboard.f7Key.wasPressedThisFrame) // 출격 요약에서만 본편 단축키
+            {
+                OpenStoryMenu(); // 마우스와 같은 현재 조종사의 임무 선택
+                return; // 같은 프레임의 다른 준비 입력 차단
             }
             if (keyboard.escapeKey.wasPressedThisFrame) // 메뉴에서 뒤로
             {

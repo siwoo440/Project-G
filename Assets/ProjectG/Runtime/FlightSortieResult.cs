@@ -241,6 +241,12 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 직접 열었을 때는 메인 이동만 가능
             }
             moving = true; // 클릭과 Enter 중복 취소
+            if (!string.IsNullOrEmpty(report.StoryStageId)) // 구간 ID 조건 확인
+            {
+                FlightStoryPlayMode mode = report.Cleared ? FlightStoryPlayMode.StoryReplay : report.StoryPlayMode; // 모드 값 구성
+                moving = FlightStorySelection.Request(report.StoryStageId, report.Pilot, mode); // 스토리 실행 값 갱신
+                return; // 현재 처리 종료
+            }
             if (report.IsBossPractice) // 재훈련 때 같은 보스 선택
             {
                 FlightSortieChoice.LaunchBossPractice(report.Pilot, report.PracticeMode); // 선택한 조종사와 단독 연습 모드 전달

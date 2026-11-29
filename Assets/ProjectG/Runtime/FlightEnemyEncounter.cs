@@ -42,29 +42,50 @@ namespace ProjectG // 프로젝트 게임 영역
         private bool rewardFinalBoss; // 이번 본편 출격의 실제 최종 보스 격파
         private Transform survey; // 제1장 조사 임무의 실제 관측 위치
         private int surveyed; // 이번 출격에서 확인한 관측 위치 수
+        private FlightStoryDirector story; // 진행 제어 값
+        private bool storyRequested; // 스토리 실행 값
+
+        internal FlightStoryDirector Story => story; // 진행 제어 결과 선택
+        internal bool IsStoryFailure => story != null && story.Failed; // 실패 결과 선택
+        internal bool StoryNeedsReceipt => story != null && story.NeedsReceipt; // 영수증 결과 선택
+        internal FlightEnemy StoryTemplate => openingEnemy != null ? openingEnemy : routes.Length > 0 ? routes[0].GetComponent<FlightEnemy>() : null; // 적 결과 선택
 
         public int WaveNumber { get; private set; } = 1; // 시작 웨이브 번호
-        public float ElapsedSeconds { get; private set; } // 전투 시계의 경과 시간
-        public float TotalSeconds { get; private set; } // 메뉴와 카드 선택을 포함한 소요 시간
-        public bool IsStageComplete { get; private set; } // 일반 전투 항로의 종료 상태
-        public bool IsPreparing => IsStage && !stopped && ElapsedSeconds < stageWaves[0].startsAt; // 첫 적 출현 시점 전의 실제 준비 구간
-        public bool IsMidBossActive => activeBoss is FlightMidBoss; // 웨이브 HUD의 중간 보스 표시
-        public bool IsFinalBossActive => activeBoss is FlightFinalBoss; // 전용 HUD의 최종 보스 표시
+        public float ElapsedSeconds
+        {
+            get; private set;
+        } // 전투 시계의 경과 시간
+        public float TotalSeconds
+        {
+            get; private set;
+        } // 메뉴와 카드 선택을 포함한 소요 시간
+        public bool IsStageComplete
+        {
+            get; private set;
+        } // 일반 전투 항로의 종료 상태
+        public bool IsPreparing => storyRequested ? story == null || story.Attempt == null || !story.Attempt.CombatStarted : IsStage && !stopped && ElapsedSeconds < stageWaves[0].startsAt; // 실제 첫 전투 전 준비
+        public bool IsMidBossActive => storyRequested ? story != null && story.MidBossActive : activeBoss is FlightMidBoss; // 중간 활성 결과 선택
+        public bool IsFinalBossActive => storyRequested ? story != null && story.FinalBossActive : activeBoss is FlightFinalBoss; // 최종 활성 결과 선택
         public bool IsBossRush => Mode == FlightSortieMode.BossRush; // 출격 시 결정한 연속 보스 모드
         public bool IsBossPractice => FlightSortieChoice.IsBossPractice(Mode); // 본편 정산과 기록에서 분리한 단독 훈련
         public bool IsExpedition => Mode == FlightSortieMode.Expedition; // 지도에서 들어간 탐험 전투
         public int ChapterMission => Mode == FlightSortieMode.ChapterRecon ? 1 : Mode == FlightSortieMode.ChapterDefense ? 2 : 0; // 지정 임무 번호
         internal bool ChapterStopped => stopped; // 제1장 전투 종료 여부
         internal string ChapterObjective => ChapterMission == 1 ? $"표식까지 비행해 항로 흔적 관측 ({surveyed}/3)" : "기존 비행 시험 보스를 저지해 관측소 항로 확보"; // 현재 임무 목표
-        internal FlightSortieMode Mode { get; private set; } // 실제 씬에 고정한 도전 방식
+        internal FlightSortieMode Mode
+        {
+            get; private set;
+        } // 실제 씬에 고정한 도전 방식
         private bool IsStage => stageWaves.Length > 0; // 실전 웨이브의 씬 등록 여부
-        internal bool CanSwitchPilot => Mode == FlightSortieMode.Story && (!IsStage || (WaveNumber == 0 && !stopped)); // 실전 참여 전에만 조종사 시험 전환
+        internal bool CanSwitchPilot => !storyRequested && Mode == FlightSortieMode.Story && (!IsStage || WaveNumber == 0 && !stopped); // 조종사 결과 선택
         private bool HasOpeningTarget => !IsStage && WaveNumber == 1; // 시험 씬의 시작 표적 표시 여부
 
         public int ActiveEnemyCount // 현재 웨이브에서 아직 보이는 적 수
         {
             get // 실제 활성 개체만 합산
             {
+                if (storyRequested)
+                    return story != null ? story.ActiveCount : 0; // 활성 개수 조건 확인
                 if (HasOpeningTarget) // 시작 시험 표적
                 {
                     if (trainingTargets == null) // 원래 시작 표적 한 개
@@ -96,6 +117,12 @@ namespace ProjectG // 프로젝트 게임 영역
 
         public void CopyActivePositions(List<Vector3> positions) // 레이더에 현재 웨이브의 실제 적 위치 전달
         {
+            if (storyRequested)
+            {
+                positions.Clear();
+                story?.CopyPositions(positions);
+                return;
+            } // 클리어 조건 확인
             positions.Clear(); // 이전 웨이브의 표시 제거
             if (HasOpeningTarget) // 시험 전투의 실제 표적
             {
@@ -132,6 +159,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Awake() // 첫 웨이브의 배치 기억
         {
+            storyRequested = FlightStorySelection.Pending != null; // 스토리 실행 값 갱신
             ApplyModeWaves(); // 출격 방식에 맞게 별도의 편집된 웨이브 사용
             if (IsStage) // 실전 씬의 준비 상태
             {
@@ -151,6 +179,15 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Start() // 본편과 분리한 모드의 보상과 성장 설정
         {
+            if (storyRequested) // 스토리 실행 조건 확인
+            {
+                StopTrial(); // 스토리 실행 처리
+                if (openingEnemy != null)
+                    openingEnemy.gameObject.SetActive(false); // 활성 조건 확인
+                pool.ReturnAll(); // 스토리 실행 처리
+                FlightStorySelection.StartInScene(this, pilot, pool); // 준비가 끝난 스토리만 진입
+                return; // 기존 출격·훈련과 웨이브 상태 격리
+            }
             if (ChapterMission == 1) // 제1장 항로 조사 출격
             {
                 ResetSurvey(); // 첫 관측 위치 준비
@@ -212,6 +249,16 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void Update() // 연습 시나리오의 입력 확인
         {
+            if (storyRequested) // 스토리 실행 조건 확인
+            {
+                if (story != null && story.Ready && !stopped) // 스토리 실행 조건 확인
+                {
+                    TotalSeconds += Mathf.Max(Time.unscaledDeltaTime, Time.deltaTime); // 초 값 갱신
+                    ElapsedSeconds = (float)story.Attempt.Now; // 경과 시간 초 값 갱신
+                    WaveNumber = story.WaveCount; // 웨이브 값 갱신
+                }
+                return; // 현재 처리 종료
+            }
             if (IsStage) // 실전 스테이지의 자동 진행
             {
                 UpdateStage(); // 실전 기록과 출현 일정 갱신
@@ -246,6 +293,8 @@ namespace ProjectG // 프로젝트 게임 영역
 
         public void StartTrial() // 실제 마물 출현 동작
         {
+            if (storyRequested)
+                return; // 스토리 실행 조건 확인
             if (IsStage) // 실전 일정에 수동 출현 제외
             {
                 return; // 씬에 등록된 자동 출현 유지
@@ -265,6 +314,18 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal void RestartTrial() // 시험 출격을 다시 시작할 때
         {
+            if (storyRequested) // 스토리 실행 조건 확인
+            {
+                if (story != null && story.RestartStory()) // 스토리 실행 조건 확인
+                {
+                    stopped = false;
+                    IsStageComplete = false;
+                    ElapsedSeconds = 0;
+                    TotalSeconds = 0;
+                    WaveNumber = 0;
+                } // 경과 시간 초 값 구성
+                return; // 현재 처리 종료
+            }
             Conclude(false); // 참여 후 재시작한 이전 실전을 실패로 한 번 정산
             playerWeapon?.StopFirstTask(); // 다음 출격에서 누적 적중 횟수 재시작
             sortieId = null; // 새 출격은 첫 웨이브에서 별도 ID 발급
@@ -300,6 +361,8 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal FlightProgressReceipt Conclude(bool cleared) // 결과, 일시정지 포기와 재출격의 공통 정산
         {
+            if (storyRequested)
+                return story?.Conclude(cleared); // 클리어 조건 확인
             string stageId = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path; // 현재 본편 스테이지의 안정적인 씬 경로
             FlightBroomEquipment equipment = playerWeapon != null ? playerWeapon.GetComponent<FlightBroomEquipment>() : null; // 실제 조종사의 부품 카탈로그
             if (sortieId == null) // 실제 본편에 아직 참여하지 않은 경우
@@ -311,6 +374,13 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal void StopStage() // 완료·실패·포기 시 실전 출격 닫기
         {
+            if (storyRequested)
+            {
+                stopped = true;
+                story?.StopStory();
+                pool.ReturnAll();
+                return;
+            } // 스토리 실행 조건 확인
             if (!IsStage || stopped) // 연습 씬 또는 이미 종료된 출격
             {
                 return; // 기존 상태 유지
@@ -447,6 +517,8 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void OnBossDefeated(FlightEnemy enemy) // 보스의 실제 처치 경로
         {
+            if (storyRequested)
+                return; // 스토리 실행 조건 확인
             enemy.Defeated -= OnBossDefeated; // 이번 웨이브의 구독 정리
             if (Mode == FlightSortieMode.Story && sortieId != null && enemy.LootTier == FlightLootTier.MidBoss) // 정상 출격의 실제 중간 보스
             {
@@ -524,6 +596,40 @@ namespace ProjectG // 프로젝트 게임 영역
                 }
                 route.gameObject.SetActive(false); // 마물의 피해와 이동을 일시 종료
             }
+        }
+
+        internal void AttachStory(FlightStoryDirector director)
+        {
+            story = director;
+        } // 진행 제어 처리
+        internal void StoryFinished()
+        {
+            IsStageComplete = true;
+            stopped = true;
+            pool.ReturnAll();
+        } // 구간 완료 처리
+        internal void StoryStopped()
+        {
+            stopped = true;
+            pool.ReturnAll();
+        } // 스토리 실행 처리
+
+        internal void RegisterStoryRewardSource(FlightEnemy enemy) // 보상 원본 처리
+        {
+            experience?.RegisterStorySource(enemy); // 적 처리
+            drops?.RegisterStorySource(enemy); // 적 처리
+            pilot.GetComponent<FlightSkillController>()?.RegisterStorySource(enemy); // 적 처리
+            FindFirstObjectByType<FlightScoreHud>()?.RegisterStorySource(enemy); // 적 처리
+        }
+
+        internal void RegisterStoryCombatTarget(FlightEnemy enemy) => drops?.RegisterStoryTarget(enemy, false); // 전투 대상 결과 선택
+
+        internal void UnregisterStoryRewardSource(FlightEnemy enemy) // 보상 원본 처리
+        {
+            experience?.UnregisterStorySource(enemy); // 적 처리
+            drops?.UnregisterStorySource(enemy); // 적 처리
+            pilot.GetComponent<FlightSkillController>()?.UnregisterStorySource(enemy); // 적 처리
+            FindFirstObjectByType<FlightScoreHud>()?.UnregisterStorySource(enemy); // 적 처리
         }
     }
 }

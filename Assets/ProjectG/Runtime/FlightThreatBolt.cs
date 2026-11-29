@@ -30,23 +30,40 @@ namespace ProjectG // 프로젝트 게임 영역
         private float secondsLeft; // 사용 중 남은 프레임 시간
         private bool nearCandidate; // 현재까지 근접 구간 진입 여부
         private bool grazeAwarded; // 상대 기체에 대한 중복 그레이즈 방지
+        private static long nextStoryShot; // 다음 값
+        private long storyShot; // 스토리 실행 값
+        private FlightThreatPool owningPool; // 스토리 실행 값
 
-        internal Transform Location { get; private set; } // 프리팹의 실제 위치와 방향
-        internal GameObject View { get; private set; } // 풀에서 켜고 끄는 표시 오브젝트
+        internal Transform Location
+        {
+            get; private set;
+        } // 프리팹의 실제 위치와 방향
+        internal GameObject View
+        {
+            get; private set;
+        } // 풀에서 켜고 끄는 표시 오브젝트
         internal float Radius => radius; // 적탄 소거의 실제 반경
-        internal bool CanCancel { get; private set; } // 제작 마법 상쇄 허용 여부
-        internal bool CanAbsorb { get; private set; } // 제작 마법 흡수 허용 여부
+        internal bool CanCancel
+        {
+            get; private set;
+        } // 제작 마법 상쇄 허용 여부
+        internal bool CanAbsorb
+        {
+            get; private set;
+        } // 제작 마법 흡수 허용 여부
 
         internal void CacheView() // 탄환을 생성할 때만 오브젝트 참조 조회
         {
             Location = transform; // 월드 이동과 경로 회수에서 쓰는 좌표
             View = gameObject; // 활성화 상태가 필요할 때 쓰는 표시
             visual = renderMesh != null ? renderMesh.transform : null; // 패턴이 바뀔 때만 사용하는 자식 위치
+            owningPool = GetComponentInParent<FlightThreatPool>(); // 스토리 실행 값 갱신
         }
 
         internal void Begin(Vector3 startPilot, float travelSpeed, int shotDamage, FlightThreatPattern pattern, bool canCancel, bool canAbsorb) // 실제 발사된 적탄 초기화
         {
             CanCancel = canCancel; // 재사용 탄의 상쇄 허용 초기화
+            storyShot = System.Threading.Interlocked.Increment(ref nextStoryShot); // 스토리 실행 값 갱신
             CanAbsorb = canAbsorb; // 재사용 탄의 독립 흡수 허용 초기화
             remaining = range; // 이전 사용에서 소진한 거리 복구
             secondsLeft = lifetime; // 새 탄의 사용 시간 초기화
@@ -120,6 +137,15 @@ namespace ProjectG // 프로젝트 게임 영역
             Vector3 end = start + forward * travel; // 이번 프레임의 실제 탄환 끝점
             float portion = elapsed > 0f ? travel / (speed * elapsed) : 0f; // 이번 프레임에서 실제로 움직인 시간 비율
             Vector3 pilotAtEnd = Vector3.Lerp(previousPilot, currentPilot, portion); // 탄환이 지형에 도달한 때의 기체 위치
+            FlightStoryDirector story = FlightStoryDirector.Active; // 활성 값 구성
+            FlightStoryCombatant owner = owningPool != null ? owningPool.StoryOwnerOf(this) : null; // 스토리 실행 값 구성
+            if (story != null && owner != null && owner.CanThreaten) // 스토리 실행 조건 확인
+            {
+                float pilotFraction = FirstSphereContact(start - previousPilot, end - pilotAtEnd, vitals.CollisionRadius + radius); // 조종사 종료 값 구성
+                Vector3 protectedEnd = Vector3.Lerp(start, end, pilotFraction); // 조종사 거리 비율 값 구성
+                if (FlightStoryProtectedBody.TryIntercept(story, start, protectedEnd, radius, impactDamage, owner.InstanceId + ":shot:" + storyShot))
+                    return false; // 보호 종료 조건 확인
+            }
             bool hit = vitals.ResolveThreat(start - previousPilot, end - pilotAtEnd, radius, impactDamage, ref nearCandidate, ref grazeAwarded); // 체력과 그레이즈 판정
             if (hit || terrain || remaining <= step || secondsLeft <= duration) // 접촉이나 거리·시간 만료 처리
             {
@@ -131,6 +157,23 @@ namespace ProjectG // 프로젝트 게임 영역
             previousPilot = currentPilot; // 다음 상대 경로의 기체 출발점
             Location.position = end; // 실제 적탄 이동
             return true; // 다음 프레임의 계속 이동
+        }
+
+        private static float FirstSphereContact(Vector3 start, Vector3 end, float combinedRadius) // 반경 처리
+        {
+            Vector3 movement = end - start; // 시작 값 구성
+            float a = movement.sqrMagnitude; // 스토리 실행 값 구성
+            float c = start.sqrMagnitude - combinedRadius * combinedRadius; // 반경 값 구성
+            if (c <= 0)
+                return 0; // 스토리 실행 조건 확인
+            if (a <= 0.000001f)
+                return 1; // 스토리 실행 조건 확인
+            float b = Vector3.Dot(start, movement); // 시작 값 구성
+            float discriminant = b * b - a * c; // 스토리 실행 값 구성
+            if (discriminant < 0)
+                return 1; // 스토리 실행 조건 확인
+            float t = (-b - Mathf.Sqrt(discriminant)) / a; // 스토리 실행 값 구성
+            return t >= 0 && t <= 1 ? t : 1; // 스토리 실행 결과 반환
         }
     }
 }

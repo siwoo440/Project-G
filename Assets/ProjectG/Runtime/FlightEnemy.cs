@@ -41,6 +41,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private float transitionDuration; // 페이즈 효과의 전체 길이
         private Camera view; // 체력바가 향하는 실제 카메라
         private FlightFinalBoss phases; // 최종 보스의 피해 경계를 처리하는 컴포넌트
+        private FlightStoryCombatant storyCombatant; // 승인된 이야기 전투에만 적용하는 별도 피해 경로
         private float fullWidth; // 전체 체력 표시의 원래 너비
         private Rect fullImage; // 생성 PNG의 실제 그림 범위
         private float visibleUntil; // 마지막 피격 후 표시 종료 시점
@@ -49,17 +50,22 @@ namespace ProjectG // 프로젝트 게임 영역
 
         [SerializeField] private string defenseElement; // 기획 확인 후 지정할 방어 속성
         public string DefenseElement => defenseElement; // 미지정 시 중립 상성
-        public int Health { get; private set; } // 현재 마물의 시험 체력
+        public int Health
+        {
+            get; private set;
+        } // 현재 마물의 시험 체력
         public int MaxHealth => maxHealth; // 보스 HUD가 참조하는 최대값
         public int ExperienceReward => experienceReward; // 처치한 적의 경험치 보상
         public FlightLootTier LootTier => lootTier; // 현재 적의 강화 출처
         public bool IsElite => lootTier == FlightLootTier.Normal && elite; // 보스와 구분한 정예 마물
+        public bool IsCombatTarget => isActiveAndEnabled && Health > 0 && (storyCombatant == null || storyCombatant.CanThreaten); // 전투 대상 결과 선택
         public event System.Action<FlightEnemy> Defeated; // 실제 처치와 드롭 정보
 
         private void Awake() // 편집된 모델과 이미지의 기준 상태 보관
         {
             properties = new MaterialPropertyBlock(); // 런타임 메인 스레드에서 재질 속성 생성
             TryGetComponent(out phases); // 최종 보스에서만 체력 경계 적용
+            TryGetComponent(out storyCombatant); // 스토리 실행 처리
             neutralPosition = model.localPosition; // 비행 애니메이션 시작 높이
             modelRest = model.localRotation; // 몸체의 원래 회전
             FlightThreatPattern opening = TryGetComponent(out FlightEnemyRoute route) ? route.OpeningPattern : FlightThreatPattern.Aimed; // 일반 적의 기본 외형과 비행 유형
@@ -82,7 +88,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void OnEnable() // 새로 등장했을 때 체력과 표시 초기화
         {
-            Health = maxHealth; // 새 마물의 전체 체력
+            Health = storyCombatant != null ? storyCombatant.GaugeHealth : maxHealth; // 같은 비살상 조우를 재활성화해도 게이지를 복제하지 않음
             visibleUntil = 0f; // 첫 피격 전 체력바 숨김
             flashUntil = 0f; // 이전 피격 반응 제거
             attackCharge = 0f; // 재등장 시 발사 준비 해제
@@ -106,7 +112,11 @@ namespace ProjectG // 프로젝트 게임 영역
             }
 
             int nextHealth = Mathf.Max(0, Health - damage); // 단일 타격의 남은 체력
-            if (phases != null) // 최종 보스의 현재 전투 단계
+            if (storyCombatant != null) // 스토리 실행 조건 확인
+            {
+                nextHealth = storyCombatant.ResolveHealth(damage); // 다음 체력 값 갱신
+            }
+            else if (phases != null) // 최종 보스의 현재 전투 단계
             {
                 nextHealth = phases.ResolveHealth(Health, nextHealth, maxHealth); // 페이즈 경계를 넘은 초과 피해 제한
             }
@@ -117,6 +127,14 @@ namespace ProjectG // 프로젝트 게임 영역
             Health = nextHealth; // 실제로 반영한 마물 체력
             if (Health == 0) // 처치로 마물 활동이 끝난 상태
             {
+                if (storyCombatant != null && storyCombatant.Profile.IsNonlethal) // 비살상 조건 확인
+                {
+                    visibleUntil = 0f; // 스토리 실행 값 갱신
+                    healthBar.enabled = false; // 체력 값 갱신
+                    UpdateFill(); // 스토리 실행 처리
+                    storyCombatant.OnSuppressed(); // 스토리 실행 처리
+                    return; // 현재 처리 종료
+                }
                 FlightEnemyDefeat.Play(core, lootTier); // 판정 종료 시점의 분리된 파편 연출
                 FlightAudio.Play(FlightSfx.EnemyDown); // 실제로 끝난 마물 전투의 소리
                 gameObject.SetActive(false); // 마물 모델과 피격 오브젝트 숨김
@@ -154,6 +172,15 @@ namespace ProjectG // 프로젝트 게임 영역
             transitionPattern = pattern; // 다음 패턴과 연결한 색
             transitionUntil = endsAt; // 실제 보호와 같은 종료 시각
             transitionDuration = duration; // 기존 페이즈 전환 길이
+        }
+
+        internal void ConfigureStoryCombat(FlightStoryCombatant owner, FlightStoryEnemyProfile profile) // 적 설정 처리
+        {
+            storyCombatant = owner; // 스토리 실행 값 갱신
+            maxHealth = profile.Gauge; // 최대 체력 값 갱신
+            experienceReward = profile.ExperienceReward; // 보상 값 갱신
+            lootTier = profile.RewardClass == "MID" ? FlightLootTier.MidBoss : profile.RewardClass == "FINAL" ? FlightLootTier.FinalBoss : FlightLootTier.Normal; // 스토리 실행 값 갱신
+            elite = profile.ControlPercent == 50; // 스토리 실행 값 갱신
         }
 
         private void LateUpdate() // 비행 모델과 체력바의 실제 화면 갱신

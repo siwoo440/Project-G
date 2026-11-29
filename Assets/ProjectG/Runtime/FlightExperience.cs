@@ -53,6 +53,23 @@ namespace ProjectG // 프로젝트 게임 영역
             }
         }
 
+        internal void RegisterStorySource(FlightEnemy enemy) // 적 처리
+        {
+            if (enemy == null || System.Array.IndexOf(rewardSources, enemy) >= 0)
+                return; // 적 조건 확인
+            System.Array.Resize(ref rewardSources, rewardSources.Length + 1); // 보상 처리
+            rewardSources[rewardSources.Length - 1] = enemy; // 적 값 구성
+            if (isActiveAndEnabled)
+                enemy.Defeated += Spawn; // 출현 조건 확인
+        }
+
+        internal void UnregisterStorySource(FlightEnemy enemy) // 적 처리
+        {
+            if (enemy != null)
+                enemy.Defeated -= Spawn; // 출현 조건 확인
+            rewardSources = System.Array.FindAll(rewardSources, value => value != null && value != enemy); // 값 결과 선택
+        }
+
         public void ResetRun() // 시험 출격 재시작 상태
         {
             for (int index = active.Count - 1; index >= 0; index--) // 모든 미획득 조각 회수

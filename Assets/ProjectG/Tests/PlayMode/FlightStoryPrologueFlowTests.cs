@@ -15,18 +15,18 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
     {
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic; // 실제 런타임의 장면 생산자 확인
         private const BindingFlags StaticHidden = BindingFlags.Static | BindingFlags.NonPublic; // 시험용 격리 프로필 연결
-        private static Type GameType(string name) => Type.GetType("ProjectG." + name + ", Assembly-CSharp", true); // 정상 런타임 어셈블리 자료형
-        private static object Value(object value, string name) // 게임 저장과 임무의 실제 필드 또는 속성 조회
+        internal static Type GameType(string name) => Type.GetType("ProjectG." + name + ", Assembly-CSharp", true); // 정상 런타임 어셈블리 자료형
+        internal static object Value(object value, string name) // 게임 저장과 임무의 실제 필드 또는 속성 조회
         {
             Type type = value.GetType(); // 실행 중인 자료형
             PropertyInfo property = type.GetProperty(name, BindingFlags.Public | Hidden); // 저장 API와 임무 상태 속성
             return property != null ? property.GetValue(value) : type.GetField(name, BindingFlags.Public | Hidden).GetValue(value); // 원문 진행 사본의 필드도 동일하게 조회
         }
-        private static string Scene(object director) => (string)Value(Value(director, "Attempt"), "CurrentSceneId"); // 그 출격에서 실제 진행한 장면
-        private static Component Director() => UnityEngine.Object.FindFirstObjectByType(GameType("FlightStoryDirector")) as Component; // 실제 출격에서 활성화된 진행기
+        internal static string Scene(object director) => (string)Value(Value(director, "Attempt"), "CurrentSceneId"); // 그 출격에서 실제 진행한 장면
+        internal static Component Director() => UnityEngine.Object.FindFirstObjectByType(GameType("FlightStoryDirector")) as Component; // 실제 출격에서 활성화된 진행기
 
         [UnityTest] // 실제 준비 메뉴부터 새 스토리 출격과 재시작 검증
-        public IEnumerator PrologueTrialSettlesAfterSafeArrivalAndResumesWithoutCombat() // 저지·인계·정산·안전 서사의 전체 흐름
+        public IEnumerator PrologueTrialResumesWithoutCombatAndUnlocksChapterOne() // 저지·인계·정산·안전 서사 뒤 1장 진입
         {
             string folder = Path.Combine(Path.GetTempPath(), "project-g-prologue-" + Guid.NewGuid().ToString("N")); // 사용자 저장과 분리된 시험 폴더
             string file = Path.Combine(folder, "progress.json"); // 정상 저장 계층이 작성하는 파일
@@ -121,6 +121,7 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
                 object progress = Value(isolated, "StoryProgress"); // 스토리 진행 사본
                 CollectionAssert.Contains((string[])Value(progress, "CompletedMissions"), "M-P-1"); // P-S07에서만 끝난 전체 임무
                 Assert.That(Value(isolated, "Gold"), Is.EqualTo(gold)); // 안전 조사와 출발의 중복 보상 없음
+                yield return FlightStoryChapterOnePlayTests.PlayUnlockedChapterAndSettle(isolated, gold); // 실제 프롤로그 저장으로 해금된 1장 임무 검증
             }
             finally // 사용자 프로필과 가상 장치 원상 복구
             {
@@ -176,14 +177,14 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
             }
         }
 
-        private static IEnumerator RequestAdvance(Component director) // 게임 HUD가 호출하는 진행 요청 경로
+        internal static IEnumerator RequestAdvance(Component director) // 게임 HUD가 호출하는 진행 요청 경로
         {
             director.GetType().GetMethod("RequestAdvance").Invoke(director, null); // 동일한 현장 증거와 체크포인트 판정
             yield return null; // 실제 진행기의 프레임 처리
             yield return null; // 다음 장면이 작업 위치를 초기화할 시간
         }
 
-        private static IEnumerator Until(Func<bool> condition, string activity) // 시뮬레이션이 실제 조건에 도달할 때까지 대기
+        internal static IEnumerator Until(Func<bool> condition, string activity) // 시뮬레이션이 실제 조건에 도달할 때까지 대기
         {
             for (int frame = 0; frame < 2200 && !condition(); frame++) // 요청된 외부 조건을 검사하는 유한 대기
             {
@@ -192,9 +193,9 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
             Assert.That(condition(), Is.True, activity); // 완료로 기록할 수 있는 정확한 Unity 결과
         }
 
-        private static Component[] Enemies(string id) => UnityEngine.Object.FindObjectsByType(GameType("FlightStoryCombatant"), FindObjectsSortMode.None).Cast<Component>().Where(enemy => (string)Value(enemy, "ProfileId") == id).ToArray(); // 실제 등장한 해당 위협만 조회
+        internal static Component[] Enemies(string id) => UnityEngine.Object.FindObjectsByType(GameType("FlightStoryCombatant"), FindObjectsSortMode.None).Cast<Component>().Where(enemy => (string)Value(enemy, "ProfileId") == id).ToArray(); // 실제 등장한 해당 위협만 조회
 
-        private static void Hit(Component combatant, int damage) // 실제 적 생명체의 공개 피해 경로
+        internal static void Hit(Component combatant, int damage) // 실제 적 생명체의 공개 피해 경로
         {
             object enemy = Value(combatant, "Enemy"); // 현재 전투 수치가 연결된 실제 적
             enemy.GetType().GetMethod("ReceiveHit").Invoke(enemy, new object[] { damage }); // 기존 공격이 사용하는 피해 메서드

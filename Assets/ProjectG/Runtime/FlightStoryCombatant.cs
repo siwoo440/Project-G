@@ -43,6 +43,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
         public bool CanThreaten => !stopped && !suppressed && !retreating && !HasExited && isActiveAndEnabled; // 스토리 씬 연결 결과 선택
         public bool IsAttacking => CanThreaten && attackEnabled && Time.time >= enteredAt + entrySeconds; // 스토리 씬 연결 결과 선택
         internal int GaugeHealth => gauge == null ? (profile == null ? 1 : profile.Gauge) : gauge.Health; // 게이지 체력 결과 선택
+        internal bool HasAttackPreview { get; private set; } // 현재 개체가 안전하게 표시한 실제 공격 방향
+        internal bool NeedsAttackPreview { get; set; } // 첫 공격 방향을 표시하기 전 보존할 저지 게이지
         public event Action<FlightStoryCombatant> Suppressed, Exited, Defeated; // 이벤트 값
         public event Action<FlightStoryCombatant, Vector3, Vector3, float, int> ContactSweep; // 이벤트 값
 
@@ -240,7 +242,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
 
         internal int ResolveHealth(int damage) // 피해 처리
         {
-            if (stopped || retreating || HasExited || gauge == null) // 게이지 조건 확인
+            if (stopped || retreating || HasExited || gauge == null || NeedsAttackPreview && !HasAttackPreview) // 현재 전투의 공격 방향 확인 전 조기 저지 방지
                 return GaugeHealth; // 게이지 체력 결과 반환
             float multiplier = profile.Id == "B-RAY" && gauge.Phase == 1 && clock.Stage != FlightStoryAttackStage.Recovery ? 0.5f : 1f; // 공격 구간 값 구성
             FlightStoryHitResult result = gauge.Apply(damage, Time.time, multiplier); // 피격 결과 값 구성
@@ -368,6 +370,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 nextCycle = now + profile.Period; // 다음 값 갱신
                 warning.SetPosition(0, lockedOrigin); // 출처 처리
                 warning.SetPosition(1, lockedOrigin + lockedDirection * (currentPattern.Geometry == FlightStoryGeometry.Charge ? 28f : 32f)); // 현재 패턴 값 구성
+                HasAttackPreview = true; // 실제 공격 경로를 검사해 예고 방향을 표시한 개체
             }
             warning.enabled = clock.Stage == FlightStoryAttackStage.Telegraph; // 예고 값 갱신
             if (clock.IsReady(now)) // 현재 시각 조건 확인

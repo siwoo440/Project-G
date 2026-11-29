@@ -249,6 +249,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
         public FlightStoryProtectedTarget Protection(string id) => id != null && protections.TryGetValue(id, out FlightStoryProtectedTarget value) ? value : null; // 보호 대상 결과 선택
         public bool IsProtectionActive(string id) => Attempt != null && binding != null && binding.protections.Any(p => p.id == id && (Stage.id == "ST-8-OP" || p.sceneIds.Contains(Attempt.CurrentSceneId))); // 보호 활성 결과 선택
         internal FlightStoryPrologueTrial Prologue => binding == null ? null : binding.GetComponent<FlightStoryPrologueTrial>(); // 실제 프롤로그 현장과 화면 안내의 공통 참조
+        internal FlightStoryChapterOneTrial ChapterOne => binding == null ? null : binding.GetComponent<FlightStoryChapterOneTrial>(); // 실제 1장 현장과 화면 안내의 공통 참조
+        internal bool CanDriveFieldObjectives => Ready && !Finished && !stopping && pendingPatch == null; // 종료와 저장 대기에 멈추는 실제 현장 작업
 
         public bool ReportEvidence(string runId, string sceneId, string factId, bool present) // 장면 ID 처리
         {
@@ -400,6 +402,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 FlightStoryCombatant unit = FlightStoryCombatant.Create(binding.enemyTemplate, profileId, pool, pilot, binding.stageAnchor, local); // 설정 ID 값 구성
                 if (unit == null) // 스토리 씬 연결 조건 확인
                     continue; // 다음 항목 진행
+                unit.NeedsAttackPreview = wave.id == "W_C01_01"; // 실제 접근과 사격 방향을 먼저 확인하는 1장 규칙
                 if (!Attempt.CombatStarted) // 전투 조건 확인
                 {
                     string started = RewardEligibleMode ? FlightProgress.Current.BeginStory(Attempt.RunId, weapon.ActivePilot, Stage.id) : Attempt.RunId; // 시도 ID 값 구성
@@ -532,6 +535,11 @@ namespace ProjectG // 프로젝트 G 실행 영역
         internal bool IsCurrentWaveSuppressed(string waveId) // 실제 교전에서 비살상 저지가 끝난 상태
         {
             return Ready && !Finished && !stopping && actors.Any(actor => actor.Wave.id == waveId && actor.Wave.sceneId == Attempt.CurrentSceneId && actor.Unit != null && actor.Unit.IsSuppressed); // 현재 장면의 실제 저지 게이지 결과
+        }
+
+        internal bool HasCurrentWavePreview(string waveId) // 현재 배치가 실제 사격 방향을 표시한 상태
+        {
+            return Ready && !Finished && !stopping && actors.Any(actor => actor.Wave.id == waveId && actor.Wave.sceneId == Attempt.CurrentSceneId && actor.Unit != null && actor.Unit.HasAttackPreview); // 다른 구간이나 이전 개체의 예고 제외
         }
 
         private bool ThreatsSafe(string scene) // 장면 처리

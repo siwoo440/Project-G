@@ -60,7 +60,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
             }
             string sceneId = director.Ready ? director.Attempt.CurrentSceneId : string.Empty; // 실제 실행 중인 장면
             string error = director.Error; // 현재 검증 실패 또는 대기 상태
-            string task = director.Prologue?.CurrentTask; // 프롤로그의 현재 실제 확인 지점
+            string task = director.Prologue?.CurrentTask ?? director.ChapterOne?.CurrentTask; // 실제 출격에서 확인할 현재 지점
             if (lastScene == sceneId && lastError == error && lastTask == task) // 읽기 상태 변경 여부
             {
                 return; // 글자 레이아웃의 프레임마다 갱신 방지

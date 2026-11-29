@@ -83,6 +83,42 @@ namespace ProjectG.Tests // 제작 마법 규칙 검증
             Assert.That(fits.Invoke(null, new object[] { null, null, 0 }), Is.True); // 빈 편성은 비용 없음
         }
 
+        [Test] // 문서 15종과 빈 칸의 편성 조합 비교
+        public void All136ReferenceLoadoutsHonorBothSidesOfTheirBudget() // 중복·빈 칸·한도 경계
+        {
+            int[] referenceCosts = { 0, 20, 20, 29, 23, 22, 24, 28, 18, 36, 24, 38, 36, 40, 20, 32 }; // 빈 칸과 기획서 고정 비용
+            var presets = (IList)Runtime("CraftedSpellPresets").GetProperty("All").GetValue(null); // 실제 지원 마법 도감
+            var canEquip = Runtime("CraftedSpellRules").GetMethod("CanEquip"); // 편성 화면과 출격의 공통 검증
+            object[] recipes = new object[referenceCosts.Length]; // 처음은 빈 칸
+            for (int index = 1; index < recipes.Length; index++) // 기획서의 확정 마법 15종
+            {
+                object preset = presets[index - 1]; // 도감 순서의 마법
+                recipes[index] = preset.GetType().GetProperty("Recipe").GetValue(preset); // 실제 편성 구성
+            }
+
+            int compared = 0; // 좌우 순서를 합친 조합 수
+            for (int left = 0; left < recipes.Length; left++) // 왼쪽 칸 선택
+            {
+                for (int right = left; right < recipes.Length; right++) // 중복을 포함한 오른쪽 칸 선택
+                {
+                    int total = referenceCosts[left] + referenceCosts[right]; // 고정 비용 합계
+                    string pair = left + "/" + right; // 실패 위치의 조합 식별
+                    Assert.That(canEquip.Invoke(null, new[] { recipes[left], recipes[right], (object)100 }), Is.True, pair); // 기본 한도에서 선택 가능
+                    Assert.That(canEquip.Invoke(null, new[] { recipes[left], recipes[right], (object)total }), Is.True, pair); // 정확한 비용 한도
+                    Assert.That(canEquip.Invoke(null, new[] { recipes[right], recipes[left], (object)(total + 1) }), Is.True, pair); // 좌우 교환과 여유 한도
+                    if (total > 0) // 비용이 있는 편성
+                    {
+                        Assert.That(canEquip.Invoke(null, new[] { recipes[left], recipes[right], (object)(total - 1) }), Is.False, pair); // 한 단위 부족한 한도
+                        Assert.That(canEquip.Invoke(null, new[] { recipes[right], recipes[left], (object)(total - 1) }), Is.False, pair); // 순서 교환으로 우회 금지
+                    }
+
+                    compared++; // 검증한 조합 집계
+                }
+            }
+
+            Assert.That(compared, Is.EqualTo(136)); // 빈 칸과 같은 마법 포함
+        }
+
         [TestCase("water", "fire", 1.5f)] // 물이 화염에 유리
         [TestCase("fire", "water", 0.75f)] // 반대 상성 적용
         [TestCase("dark", "light", 1.5f)] // 어둠과 빛의 상호 약점

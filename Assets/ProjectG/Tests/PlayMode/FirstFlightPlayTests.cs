@@ -3362,6 +3362,65 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             Assert.That(speed.GetValue(afterGrass), Is.EqualTo(speed.GetValue(beforeGrass))); // 다른 속성의 탄속 보존
         }
 
+        [UnityTest] // 기획서 장비 다섯 구성과 세 성장 단계 장착 비교
+        public IEnumerator ReferenceBroomBuildsApplyAllFifteenEquipmentScenarios() // 같은 아리아와 첫 항로의 실제 장비 수치
+        {
+            yield return LoadOuterIslands(); // 실제 본편 장비와 능력치
+            Component equipment = FindPilot().GetComponent("FlightBroomEquipment"); // 활성 조종사의 장비
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; // 실제 시험 사본 등록 접근
+            System.Type equipmentType = equipment.GetType(); // 장착과 조회의 구현 형식
+            object catalog = equipmentType.GetField("catalog", hidden).GetValue(equipment); // 정식 부품 정의의 실제 목록
+            var definitions = (System.Array)catalog.GetType().GetField("parts", hidden).GetValue(catalog); // 모든 시작 및 세트 부품
+            System.Type partType = equipmentType.Assembly.GetType("ProjectG.FlightBroomPart", true); // 기획 부품과 실제 부위
+            System.Type statType = equipmentType.Assembly.GetType("ProjectG.FlightBroomStat", true); // 비행과 전투의 능력치 종류
+            object pilot = equipmentType.GetProperty("ActivePilot").GetValue(equipment); // 동일 장착 캐릭터
+            Assert.That(pilot.ToString(), Is.EqualTo("Aria")); // 기준 조종사
+            var add = equipmentType.GetMethod("AddOwned", hidden, null, new[] { partType, typeof(string), typeof(int) }, null); // 사용자 보상과 분리한 인게임 사본 추가
+            var equip = equipmentType.GetMethod("TryEquip"); // 실전 외형과 수치가 연결되는 장착
+            var bonus = equipmentType.GetMethod("GetBonus"); // 실제 비행과 스킬 수치 조회
+            string[] builds = { "balanced", "storm", "hawk", "guard", "flow" }; // 문서의 다섯 비교 빌드
+            int[] grades = { 1, 3, 5 }; // 일반·희귀·전설
+            int[] upgrades = { 0, 3, 5 }; // 강화 성장 단계
+            string[] stats = { "Speed", "Acceleration", "Braking", "MagicPower", "BoltSpeed", "Range", "DamageReduction", "ImpactResistance", "Mana", "ManaRecovery" }; // 역할과 공통 수치를 함께 기록
+            for (int build = 0; build < builds.Length; build++) // 균형형과 네 세트
+            {
+                for (int step = 0; step < grades.Length; step++) // 실제 희귀도와 강화 조합
+                {
+                    int parts = 0; // 장착한 부품 수
+                    foreach (object definition in definitions) // 실제 카탈로그 부품 순회
+                    {
+                        string set = (string)partType.GetField("setId").GetValue(definition); // 세트 분류
+                        bool starter = (bool)partType.GetField("starter").GetValue(definition); // 무세트 균형 부품 구분
+                        object owner = partType.GetField("pilot").GetValue(definition); // 균형형의 조종사 제한
+                        bool matches = build == 0 ? starter && owner.Equals(pilot) : set == builds[build]; // 비교 조건의 여덟 부위
+                        if (!matches) // 다른 조종사와 세트 부품
+                        {
+                            continue; // 현재 장착 후보에서 제외
+                        }
+
+                        object slot = partType.GetField("slot").GetValue(definition); // 부품의 지정 슬롯
+                        string id = $"verify.day66.{build}.{step}.{slot}"; // 실제 보유와 충돌하지 않는 사본 ID
+                        object item = add.Invoke(equipment, new[] { definition, (object)id, grades[step] }); // 해당 등급으로 시험 사본 추가
+                        item.GetType().GetField("Upgrade").SetValue(item, upgrades[step]); // 해당 조건의 강화 단계
+                        Assert.That(equip.Invoke(equipment, new[] { pilot, slot, id }), Is.True, id); // 실제 장착 허용
+                        parts++; // 한 부위를 실제 장착한 횟수
+                    }
+
+                    Assert.That(parts, Is.EqualTo(8), builds[build]); // 구성마다 여덟 부위 확인
+                    string[] measured = new string[stats.Length]; // 능력치별 실제 장착 결과
+                    for (int index = 0; index < stats.Length; index++) // 비교용 능력치 순서
+                    {
+                        object stat = System.Enum.Parse(statType, stats[index]); // 런타임의 실제 능력치 키
+                        float value = (float)bonus.Invoke(equipment, new[] { stat }); // 실전 코드가 읽는 장착 보너스
+                        Assert.That(float.IsFinite(value), Is.True, stats[index]); // 누락되거나 유효하지 않은 합계 방지
+                        measured[index] = value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture); // 비교 표의 고정 소수점
+                    }
+
+                    Debug.Log($"DAY66_BROOM,{builds[build]},{grades[step]},{upgrades[step]},{string.Join(",", measured)}"); // 실제 장착 보너스 결과
+                }
+            }
+        }
+
         [UnityTest] // 세트의 두·네 부품 상시 보너스와 비교
         public IEnumerator BroomSetBonusesFollowPieceCountsAndPreviewChanges() // 실제 장착·해제·캐릭터 전환
         {
@@ -4387,6 +4446,64 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 PlayerPrefs.Save(); // 제거 확정
                 System.Environment.SetEnvironmentVariable("PROJECTG_CRAFTED_TEST_KEY", prior); // 기존 환경 복구
             }
+        }
+
+        [UnityTest] // 모든 확정 마법의 독립 표적 시전 측정
+        public IEnumerator ReferenceSpellsMeasureSixtySecondsAgainstANeutralTarget() // 손상·시전·생성·마력 기록
+        {
+            yield return LoadOuterIslands(); // 실제 제작 연습장을 포함한 전투 씬
+            Transform pause = LocateCombatHud().transform.Find("PauseMenu"); // 제작 화면 진입점
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape)); // 가상 키보드의 정지 입력
+            yield return WaitFrames(4); // 정지 메뉴 초기화
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState()); // 정지 키 해제
+            ClickPauseButton(pause, "Controls/CraftedSpellEditor"); // 독립 시전 화면 진입
+            Transform editor = pause.Find("CraftedSpellEditor"); // 중립 표적의 부모
+            Component owner = editor.GetComponent("FlightCraftedSpellEditor"); // 연습 발사기의 소유자
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; // 게임 어셈블리 내 연습 메서드
+            Component range = (Component)owner.GetType().GetField("range", hidden).GetValue(owner); // 실제 연습 발사기
+            System.Type casterType = range.GetType(); // 시전과 시계 조회
+            System.Type targetType = casterType.Assembly.GetType("ProjectG.FlightCraftedTarget", true); // 실제 피해 수신 표적
+            Component target = editor.GetComponentInChildren(targetType); // 연습 씬의 렌더 표적
+            Transform muzzle = (Transform)casterType.GetField("muzzle", hidden).GetValue(range); // 기준 조준 위치와 방향
+            targetType.GetField("element", hidden).SetValue(target, null); // 방어 속성 없는 중립 표적
+            target.transform.position = muzzle.position + muzzle.forward * 10f; // 발사점 앞 고정 거리
+            Physics.SyncTransforms(); // 레이와 실제 충돌 위치 동기화
+            var cast = casterType.GetMethod("Cast", hidden); // 쿨타임과 마력을 지키는 시전 경로
+            var reset = casterType.GetMethod("ResetCasts", hidden); // 시전·마력·활성 효과 초기화
+            var resetDamage = targetType.GetMethod("ResetDamage", hidden); // 다음 마법의 측정 초기화
+            var clock = casterType.GetField("practiceTime", hidden); // 출격 시간과 독립된 연습 시계
+            var mana = casterType.GetField("practiceMana", hidden); // 소수점 포함 실제 마력
+            var catalog = (IList)casterType.Assembly.GetType("ProjectG.CraftedSpellPresets", true).GetProperty("All").GetValue(null); // 확정 15종과 별도 유도 시험탄
+            Time.captureDeltaTime = 1f / 30f; // 고정 30Hz의 비교 조건
+            for (int index = 0; index < 15; index++) // 기획서의 확정 마법만 포함
+            {
+                object preset = catalog[index]; // 표준 성능 프리셋
+                object[] recipe = { preset.GetType().GetProperty("Recipe").GetValue(preset) }; // 실제 시전 인수
+                string key = (string)preset.GetType().GetProperty("Key").GetValue(preset); // 결과와 표준 마법 연결
+                reset.Invoke(range, null); // 회복 마력 100과 무강화 기본 상태
+                resetDamage.Invoke(target, null); // 이전 마법 피해 제거
+                float start = (float)clock.GetValue(range); // 첫 시전 직전 연습 시간
+                float minimumMana = 100f; // 60초 안의 최저 마력
+                for (int frame = 0; frame < 1820 && (float)clock.GetValue(range) - start < 60f; frame++) // 최대 프레임 제한과 실제 60초 시간
+                {
+                    cast.Invoke(range, recipe); // 마력과 대기 시간이 허용하는 즉시 시전
+                    minimumMana = Mathf.Min(minimumMana, (float)mana.GetValue(range)); // 실제 사용 직후 최소 마력
+                    yield return null; // 투사체 이동·충돌·효과 처리
+                }
+
+                float elapsed = (float)clock.GetValue(range) - start; // 30Hz 측정 구간
+                int count = Metric(range, "CastCount"); // 성공한 시전만 집계
+                int emitted = Metric(range, "EmissionCount"); // 실제 활성화한 발사체와 지속 효과
+                int damage = Metric(target, "TotalDamage"); // 단일 중립 표적 누적 피해
+                Assert.That(elapsed, Is.InRange(60f, 60.05f), key); // 독립 시계 작동과 측정 길이
+                Assert.That(count, Is.GreaterThan(0), key); // 실제 15종 모두 시전 성공
+                Assert.That(emitted, Is.GreaterThanOrEqualTo(count), key); // 각 시전에서 효과 생성
+                Assert.That(minimumMana, Is.InRange(0f, 100f), key); // 마력 자원 경계
+                Debug.Log(System.FormattableString.Invariant($"DAY66_MAGIC,{key},{elapsed:F3},{count},{emitted},{damage},{minimumMana:F3},{(float)mana.GetValue(range):F3}")); // 자동 수집 결과
+            }
+
+            ClickPauseButton(editor, "Back"); // 독립 시전 화면 종료
+            Time.timeScale = 1f; // 이후 시험의 시계 복원
         }
 
         [UnityTest] // 기존 홀리 샤워의 확정 관통 조건 확인

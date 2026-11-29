@@ -55,6 +55,10 @@ namespace ProjectG // 프로젝트 게임 영역
             }
             if (now < nextAction) // 다음 발사 또는 약점 전환 시각 이전
             {
+                if (!weakPoint.activeSelf && nextAction - now <= FlightEnemy.WindupSeconds) // 약점 노출이 끝난 뒤 다음 발사 직전
+                {
+                    Enemy.ShowWindup(pattern, nextAction - now); // 중간 보스의 다음 탄막 준비 자세
+                }
                 return; // 현재 자세와 약점 유지
             }
             if (weakPoint.activeSelf) // 열린 약점의 유지 시간이 끝남
@@ -75,6 +79,7 @@ namespace ProjectG // 프로젝트 게임 영역
             }
             bool aimed = pattern == FlightThreatPattern.Aimed; // 발사 횟수와 속도의 패턴 구분
             int fired = FlightThreatPatterns.Fire(pool, pattern, muzzle.position, patternDirection, 0f, damage); // 실제 물리 탄막 발사
+            Enemy.ShowShot(pattern, fired); // 실제 발사 수에 맞춘 중간 보스 반동
             if (fired > 0) // 공유 풀에서 실제로 활성화된 발사
             {
                 AimedBursts += aimed ? 1 : 0; // 직선 연사의 성공한 발사 수

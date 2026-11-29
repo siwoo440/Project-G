@@ -16,6 +16,7 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField, Min(0.1f)] private float exitSeconds = 2f; // 이탈 이동 시간
         [SerializeField] private FlightThreatPattern opening; // 첫 번째 탄막
         [SerializeField] private FlightThreatPattern following; // 두 번째 탄막
+        private FlightEnemy enemy; // 경로와 연결한 적의 렌더 동작
         private FlightThreatPool pool; // 적들이 공유하는 풀
         private Transform pilot; // 현재 비행체의 위치
         private float elapsed; // 해당 출현의 경과 시간
@@ -26,9 +27,11 @@ namespace ProjectG // 프로젝트 게임 영역
         private Vector3 runExit; // 현재 출현의 이탈 위치
 
         public int PatternsFired { get; private set; } // 발사한 유효 패턴 수
+        internal FlightThreatPattern OpeningPattern => opening; // 일반 적 날갯짓의 기본 유형
 
         public void Begin(FlightThreatPool sharedPool, Transform target) // 씬에 편집된 경로 시작
         {
+            enemy = GetComponent<FlightEnemy>(); // 같은 적의 외형과 실제 판정 연결
             pool = sharedPool; // 기존 적탄 풀 참조
             pilot = target; // 실제 조준 기준
             elapsed = 0f; // 첫 등장 프레임
@@ -54,6 +57,11 @@ namespace ProjectG // 프로젝트 게임 영역
                 return; // 이동 경로 시간만 멈추어 순간 이동 방지
             }
             elapsed += Time.deltaTime; // 해당 출격의 경로 시간
+            if (enemy != null && attempts < 2) // 다음 탄막이 있는 일반 적
+            {
+                float shotAt = attempts == 0 ? entrySeconds : entrySeconds + attackSeconds * 0.52f; // 경로에 예정된 발사 시각
+                enemy.ShowWindup(attempts == 0 ? opening : following, shotAt - elapsed); // 다음 실발사의 준비 자세
+            }
             if (elapsed < entrySeconds) // 등장 중인 구간
             {
                 transform.position = Vector3.Lerp(runEntry, runAttack, elapsed / entrySeconds); // 진입 위치에서 공격 위치로 이동
@@ -70,9 +78,10 @@ namespace ProjectG // 프로젝트 게임 영역
                 {
                     FlightThreatPattern pattern = attempts == 0 ? opening : following; // 이번 마물의 공격 배열
                     attempts++; // 처리한 공격 단계 수
-                    FlightEnemy enemy = GetComponent<FlightEnemy>(); // 이 경로를 사용하는 적의 분류
                     bool absorb = enemy != null && enemy.LootTier == FlightLootTier.Normal; // 일반 적탄만 기본 흡수 허용
-                    if (FlightThreatPatterns.FireWithPermissions(pool, pattern, runAttack, aim, 0f, 0, absorb) > 0) // 실제 풀에서 발사 확인
+                    int fired = FlightThreatPatterns.FireWithPermissions(pool, pattern, runAttack, aim, 0f, 0, absorb); // 실제 풀에서 활성화한 탄 수
+                    enemy?.ShowShot(pattern, fired); // 발사 수에 따른 준비 종료와 몸체 반동
+                    if (fired > 0) // 실제 풀에서 발사 확인
                     {
                         PatternsFired++; // 성공한 패턴 수
                     }

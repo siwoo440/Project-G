@@ -75,7 +75,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         public bool TryFire(Vector3 position, Vector3 direction, float speed, int damage = 0) // 직접 발사와 훈련의 같은 기본탄
         {
-            return TryFire(position, direction, speed, damage, FlightThreatPattern.Aimed); // 주황 조준탄 기본 상태
+            return TryFire(position, direction, speed, damage, FlightThreatPattern.Aimed); // 조준탄의 기본 외형
         }
 
         internal bool TryFire(Vector3 position, Vector3 direction, float speed, int damage, FlightThreatPattern pattern, bool canCancel = true) // 형태와 이동을 포함한 실제 적탄 발사

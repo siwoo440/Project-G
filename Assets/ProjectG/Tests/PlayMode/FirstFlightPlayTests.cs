@@ -1011,7 +1011,7 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             var emit = practice.GetType().GetMethod("EmitPattern"); // 실제 입력에서 사용하는 패턴 발사
             var returnAll = GetThreatPool().GetType().GetMethod("ReturnAll"); // 새 패턴 전에 회수 원본
             string[] patterns = { "Aimed", "Fan", "Ring", "Spiral", "Aimed" }; // 마지막 발로 회수 후 기본 외형 복원 확인
-            string[] materials = { "ThreatEmber", "ThreatFan", "ThreatRing", "ThreatSpiral", "ThreatEmber" }; // 현재 패턴별 공유 파일
+            string[] materials = { "ThreatAimed", "ThreatFan", "ThreatRing", "ThreatSpiral", "ThreatAimed" }; // 현재 패턴별 공유 파일
             var shapeMarker = new System.Collections.Generic.HashSet<(Mesh, Vector3)>(); // 형태와 크기가 다른 패턴 확인
             Transform reused = null; // 되돌려 쓴 탄을 직접 확인할 첫 표본
             for (int i = 0; i < patterns.Length; i++) // 정식 탄막 네 가지와 첫 탄 재사용
@@ -1036,7 +1036,7 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             }
             Assert.That(shapeMarker.Count, Is.EqualTo(4)); // 색과 함께 바뀌는 기하 네 가지
             Assert.That(reused, Is.Not.Null); // 실제 회수된 조준탄이 존재
-            Assert.That(reused.Find("PatternShape").GetComponent<MeshRenderer>().sharedMaterial.name, Is.EqualTo("ThreatEmber")); // 같은 탄의 처음 외형으로 정상 복귀
+            Assert.That(reused.Find("PatternShape").GetComponent<MeshRenderer>().sharedMaterial.name, Is.EqualTo("ThreatAimed")); // 같은 탄의 처음 외형으로 정상 복귀
         }
 
         [UnityTest] // 전투 게이지의 실제 상태와 생성 이미지

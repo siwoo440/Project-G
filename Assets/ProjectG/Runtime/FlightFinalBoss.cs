@@ -28,6 +28,12 @@ namespace ProjectG // 프로젝트 게임 영역
         public bool IsEntering => !entered; // HUD의 출현 상태
         public bool IsTransitioning => entered && Time.time < protectionEnds; // HUD에 표시할 전환 무적
         public bool IsWeakPointOpen => weakPoint.activeSelf; // 공격 사이의 실제 약점 표시
+        private FlightThreatPattern CurrentPattern => Phase switch // 현재 페이즈의 실제 탄막
+        {
+            1 => FlightThreatPattern.Aimed, // 첫 페이즈의 조준 연사
+            2 => FlightThreatPattern.Ring, // 두 번째 페이즈의 고리 확산
+            _ => FlightThreatPattern.Spiral // 마지막 페이즈의 교차 나선
+        };
 
         internal override void Begin(FlightThreatPool sharedPool, Transform target) // 실전 웨이브에서 최종 보스 시작
         {
@@ -61,6 +67,7 @@ namespace ProjectG // 프로젝트 게임 영역
             burst = 0; // 다음 패턴의 첫 발 준비
             weakPoint.SetActive(false); // 이전 패턴의 약점 종료
             pool.ReturnAll(); // 남은 이전 페이즈 투사체 회수
+            Enemy.ShowPhaseTransition(CurrentPattern, protectionEnds, transitionSeconds); // 실제 전환과 동시에 표시하는 다음 패턴 신호
             return floor; // 다음 체력 경계까지만 실제 피해 적용
         }
 
@@ -79,6 +86,10 @@ namespace ProjectG // 프로젝트 게임 영역
             }
             if (now < nextAction) // 다음 발사·약점 시간의 대기
             {
+                if (!weakPoint.activeSelf && nextAction - now <= FlightEnemy.WindupSeconds) // 약점 노출 외의 발사 직전 구간
+                {
+                    Enemy.ShowWindup(CurrentPattern, nextAction - now); // 해당 페이즈의 공격 준비 자세
+                }
                 return; // 공격 및 약점 유지
             }
             if (weakPoint.activeSelf) // 공격 후 약점 시간이 끝난 경우
@@ -96,7 +107,8 @@ namespace ProjectG // 프로젝트 게임 영역
                     direction = transform.forward; // 편집한 보스 전방을 조준 기준으로 사용
                 }
             }
-            FireBurst(); // 현재 페이즈의 실제 탄막 발사
+            int fired = FireBurst(); // 현재 페이즈의 실제 탄막 발사
+            Enemy.ShowShot(CurrentPattern, fired); // 실제 탄막 수에 맞춘 최종 보스 반동
             burst++; // 다음 발사 순서 기록
             int burstsPerPattern = Phase == 1 ? 4 : 3; // 조준 네 발과 후속 패턴 세 번
             if (burst >= burstsPerPattern) // 한 공격 차례의 마지막 탄막
@@ -108,24 +120,22 @@ namespace ProjectG // 프로젝트 게임 영역
             nextAction = now + (Phase == 1 ? 0.23f : 0.46f); // 읽을 수 있는 패턴별 발사 간격
         }
 
-        private void FireBurst() // 페이즈별로 모양과 위치가 다른 실제 탄막
+        private int FireBurst() // 페이즈별로 모양과 위치가 다른 실제 탄막 수
         {
             switch (Phase) // 현재 체력 구간의 공격
             {
                 case 1: // 첫 체력 구간의 직선 연사
-                    FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Aimed, centerMuzzle.position, direction, 0f, 10, false); // 미분류 보스탄의 흡수 차단
-                    break; // 첫 구간 발사 완료
+                    return FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Aimed, centerMuzzle.position, direction, 0f, 10, false); // 조준탄 수와 기존 흡수 제한
                 case 2: // 중간 체력 구간의 원형 확산
-                    FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Ring, centerMuzzle.position, direction, 0f, 15, false); // 미분류 보스탄의 흡수 차단
-                    break; // 원형 확산 발사 완료
+                    return FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Ring, centerMuzzle.position, direction, 0f, 15, false); // 고리탄 수와 기존 흡수 제한
                 default: // 마지막 체력 구간의 좌우 교차 나선
                     float roll = burst * 26f; // 새로운 발사마다 회전하는 나선 각도
                     Vector3 crossing = centerMuzzle.position + direction.normalized * 14f; // 좌우 탄막 중심이 교차할 위치
                     Vector3 left = Vector3.ProjectOnPlane(crossing - leftMuzzle.position, Vector3.up); // 왼쪽 발사점의 중심 방향
                     Vector3 right = Vector3.ProjectOnPlane(crossing - rightMuzzle.position, Vector3.up); // 오른쪽 발사점의 중심 방향
-                    FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Spiral, leftMuzzle.position, left, roll, 20, false); // 미분류 왼쪽 보스탄의 흡수 차단
-                    FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Spiral, rightMuzzle.position, right, 45f - roll, 20, false); // 미분류 오른쪽 보스탄의 흡수 차단
-                    break; // 두 갈래의 교차 나선 완료
+                    int leftCount = FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Spiral, leftMuzzle.position, left, roll, 20, false); // 왼쪽 나선탄 수와 기존 흡수 제한
+                    int rightCount = FlightThreatPatterns.FireWithPermissions(pool, FlightThreatPattern.Spiral, rightMuzzle.position, right, 45f - roll, 20, false); // 오른쪽 나선탄 수와 기존 흡수 제한
+                    return leftCount + rightCount; // 두 발사점에서 생성한 나선탄 합계
             }
         }
     }

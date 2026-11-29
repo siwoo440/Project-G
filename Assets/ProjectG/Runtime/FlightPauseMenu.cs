@@ -59,6 +59,7 @@ namespace ProjectG // 프로젝트 게임 영역
         private bool priorCursor; // 이전 마우스 표시
         private CursorLockMode priorLock; // 이전 마우스 잠금
         private GameObject menuButtons; // 조립 화면 뒤에 숨길 기존 정지 메뉴
+        private FlightAudioSliders audioLevels; // 전투 중에도 조절되는 개별 음량
         [SerializeField] private FlightTrainingMode training; // 자유 훈련에서만 소유권을 공유할 별도 설정
 
         private void Start() // 씬에 배치한 정지 버튼을 실제 동작과 연결
@@ -94,13 +95,17 @@ namespace ProjectG // 프로젝트 게임 영역
                 bindingButtons[index].onClick.AddListener(() => BeginBinding(action)); // 새 키 입력 대기
             }
 
-            bool load = FlightBindings.UsesPreferences; // 격리 환경에서 사용자 설정 분리
-            volume.SetValueWithoutNotify(load ? PlayerPrefs.GetFloat("ProjectG.Flight.Volume", 1f) : 1f); // 저장된 전체 음량
-            sensitivity.SetValueWithoutNotify(load ? PlayerPrefs.GetFloat("ProjectG.Flight.Sensitivity", 100f) : 100f); // 저장된 감도 비율
-            muted = load && PlayerPrefs.GetInt("ProjectG.Flight.Muted", 0) != 0; // 저장된 소리 끄기
+            bool load = FlightTitleSettings.CanStore; // 제목과 같은 사용자 설정 또는 격리 키 사용
+            volume.SetValueWithoutNotify(load ? PlayerPrefs.GetFloat(FlightTitleSettings.Key("Volume"), 1f) : 1f); // 공유 저장의 전체 음량
+            sensitivity.SetValueWithoutNotify(load ? PlayerPrefs.GetFloat(FlightTitleSettings.Key("Sensitivity"), 100f) : 100f); // 공유 저장의 감도 비율
+            muted = load && PlayerPrefs.GetInt(FlightTitleSettings.Key("Muted"), 0) != 0; // 저장된 소리 끄기
             volume.onValueChanged.AddListener(_ => ChangeSettings()); // 실제 음량 적용
             sensitivity.onValueChanged.AddListener(_ => ChangeSettings()); // 실제 시점 감도 적용
             muteButton.onClick.AddListener(ToggleMute); // 전체 소리 토글
+            var audioLayout = new Vector2(61f, 334f); // 이름과 퍼센트 사이의 슬라이더 중심과 너비
+            audioLevels = new FlightAudioSliders(volume, volumeLabel, "VolumeName", 164f, 56f, audioLayout, ChangeSettings); // 세 독립 음량의 바로 적용
+            FlightAudioSliders.PlaceSetting(sensitivity, sensitivityLabel, "SensitivityName", -60f, audioLayout); // 감도를 음량 다음에 배치
+            audioLevels.Restore(FlightTitleSettings.ReadAudioLevels()); // 제목과 동일한 개별 음량
             ApplySettings(); // 시작부터 같은 환경 설정 적용
             bindings.Changed += RefreshBindings; // 변경과 원복을 실제 모든 표기에 반영
             RefreshBindings(); // 기본 또는 저장된 키로 표시
@@ -212,7 +217,7 @@ namespace ProjectG // 프로젝트 게임 영역
             AudioListener.pause = priorAudioPause; // 이전 소리 재생 상태로 복귀
             Cursor.lockState = priorLock; // 카메라가 쓰던 잠금 복원
             Cursor.visible = priorCursor; // 전투 커서 표시
-            if (changedSettings && FlightBindings.UsesPreferences) // 사용자 변경한 환경 설정만 저장
+            if (changedSettings && FlightTitleSettings.CanStore) // 공유 프로필에 변경한 설정만 저장
             {
                 PlayerPrefs.Save(); // 다음 실행과 같은 감도·음량
             }
@@ -419,11 +424,12 @@ namespace ProjectG // 프로젝트 게임 영역
         private void ChangeSettings() // UI 입력이 실제 환경 설정에 적용
         {
             ApplySettings(); // 새 값 즉시 반영
-            if (FlightBindings.UsesPreferences) // 실제 게임을 할 때만 기록
+            if (FlightTitleSettings.CanStore) // 공유 사용자 설정 또는 독립 검증 설정에만 기록
             {
-                PlayerPrefs.SetFloat("ProjectG.Flight.Volume", volume.value); // 마스터 음량 저장
-                PlayerPrefs.SetFloat("ProjectG.Flight.Sensitivity", sensitivity.value); // 시점 감도 저장
-                PlayerPrefs.SetInt("ProjectG.Flight.Muted", muted ? 1 : 0); // 무음 설정 저장
+                PlayerPrefs.SetFloat(FlightTitleSettings.Key("Volume"), volume.value); // 마스터 음량 저장
+                PlayerPrefs.SetFloat(FlightTitleSettings.Key("Sensitivity"), sensitivity.value); // 시점 감도 저장
+                PlayerPrefs.SetInt(FlightTitleSettings.Key("Muted"), muted ? 1 : 0); // 무음 설정 저장
+                FlightTitleSettings.SaveAudioLevels(audioLevels.Values); // 세 독립 음량 저장
                 changedSettings = true; // 메뉴 종료 시 기록
             }
         }
@@ -431,6 +437,8 @@ namespace ProjectG // 프로젝트 게임 영역
         private void ApplySettings() // 수치 설정과 현재 하드웨어 효과
         {
             AudioListener.volume = muted ? 0f : volume.value; // 전역 마스터 음량
+            FlightAudio.SetAudioLevels(audioLevels.Values); // 일시정지 중 각 소스의 볼륨도 반영
+            audioLevels.RefreshLabels(); // 세 독립 음량의 화면 숫자
             pilot.SetSensitivityScale(sensitivity.value / 100f); // 실제 마우스 선회 배율
             volumeLabel.text = $"{Mathf.RoundToInt(volume.value * 100f)}%"; // 읽을 수 있는 소리 크기
             sensitivityLabel.text = $"{Mathf.RoundToInt(sensitivity.value)}%"; // 읽을 수 있는 감도 수치

@@ -39,6 +39,7 @@ namespace ProjectG // 프로젝트 게임 영역
             Cursor.visible = true; // 처음부터 버튼을 선택할 수 있는 커서
             EventSystem.current.sendNavigationEvents = false; // 키보드의 메뉴 클릭 중복 방지
             options.Initialize(); // 현재 환경 설정 읽기
+            settingsOrder = options.IncludeAudioNavigation(settingsOrder); // 개별 음량도 위·아래 키 순서에 연결
             FlightProgressReceipt recovered = FlightProgress.Current.Recover(); // 이번 실행에서 미정산 출격만 한 번 복구
             recoveredSortie.text = recovered != null ? $"중단 출격 정산   ·   숙련도 +{recovered.Mastery}" // 제목과 새로 지급한 조종사 숙련도
                 : FlightProgress.Current.Error ?? string.Empty; // 저장 문제만 별도로 안내

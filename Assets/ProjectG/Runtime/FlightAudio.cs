@@ -10,6 +10,7 @@ namespace ProjectG // 프로젝트 게임 영역
     [DisallowMultipleComponent] // 씬마다 한 오디오 관리자
     public sealed class FlightAudio : MonoBehaviour // 현재 씬의 레벨·보스 음악과 효과 재생
     {
+        private const float CombatHeadroom = .46f; // 전투 효과음 중첩을 위한 약 6.7dB 여유
         [SerializeField] private AudioSource music; // 지속되는 배경과 결과 음악
         [SerializeField] private AudioSource combat; // 일시정지에서 멈추는 전투 소리
         [SerializeField] private AudioSource ui; // 일시정지에서 들리는 메뉴 입력
@@ -21,6 +22,7 @@ namespace ProjectG // 프로젝트 게임 영역
         [SerializeField] private FlightEnemyEncounter encounter; // 보스 상태를 관리하는 실제 항로
         private readonly float[] nextEffect = new float[(int)FlightSfx.UiBack + 1]; // 반복음별 다음 재생 순간
         private static FlightAudio current; // 현재 배포에 올라온 단일 씬의 관리자
+        private Vector3 sceneVolumes; // 씬에 저장된 세 소스의 원래 음량
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] // 도메인 유지 시에도 이전 씬 참조 제거
         private static void ClearActive() // 플레이 모드 초기 상태
@@ -28,10 +30,16 @@ namespace ProjectG // 프로젝트 게임 영역
             current = null; // 이전 Unity 실행의 관리 객체 초기화
         }
 
+        private void Awake() // 씬의 기본 믹스 음량 보관
+        {
+            sceneVolumes = new Vector3(music.volume, combat.volume, ui.volume); // 음악·전투·UI 원래 비율
+        }
+
         private void OnEnable() // 씬에서 제작된 오디오 소스 활성화
         {
             current = this; // 현재 전투와 UI가 공통 소스로 재생
             ui.ignoreListenerPause = true; // Esc 뒤에도 계속하기와 설정의 신호 유지
+            ApplyVolumes(FlightTitleSettings.ReadAudioLevels()); // 씬 이동 뒤 저장된 세 음량 적용
         }
 
         private void OnDisable() // 다른 씬을 열면 이전 배경과 효과 정리
@@ -40,6 +48,24 @@ namespace ProjectG // 프로젝트 게임 영역
             {
                 current = null; // 제거된 오브젝트 참조 해제
             }
+        }
+
+        internal static void SetAudioLevels(Vector3 levels) // 열린 씬의 독립 음량을 함께 적용
+        {
+            foreach (FlightAudio audio in FindObjectsByType<FlightAudio>(FindObjectsSortMode.None)) // 추가 훈련을 포함한 활성 씬 조회
+            {
+                if (audio.isActiveAndEnabled) // 실제로 재생 중인 관리자인지 확인
+                {
+                    audio.ApplyVolumes(levels); // 원래 믹스에 새 배율 적용
+                }
+            }
+        }
+
+        private void ApplyVolumes(Vector3 levels) // 현재 씬의 세 소스 배율
+        {
+            music.volume = sceneVolumes.x * levels.x; // 배경음악과 결과곡
+            combat.volume = sceneVolumes.y * levels.y; // 전투 효과음과 보상 신호
+            ui.volume = sceneVolumes.z * levels.z; // 메뉴 확인과 복귀
         }
 
         private void Start() // 해당 씬의 초기 배경 시작
@@ -101,7 +127,12 @@ namespace ProjectG // 프로젝트 게임 영역
             }
             nextEffect[index] = Time.unscaledTime + (effect == FlightSfx.AutoShot ? .155f : .085f); // 연사와 일반 알림의 음향 간격
             AudioSource source = interfaceSound ? ui : combat; // 현재 행동을 재생할 전용 소스
-            source.PlayOneShot(effects[index], effect == FlightSfx.AutoShot ? .55f : 1f); // 중요한 스킬과 피격을 가리지 않는 사격
+            float level = interfaceSound ? 1f : CombatHeadroom; // 전투 효과가 겹쳐도 UI 레벨 유지
+            if (effect == FlightSfx.AutoShot) // 자주 반복하는 자동 사격 처리
+            {
+                level *= .55f; // 피격과 스킬보다 낮은 사격음
+            }
+            source.PlayOneShot(effects[index], level); // 개별 소스와 재생당 음량 적용
         }
     }
 }

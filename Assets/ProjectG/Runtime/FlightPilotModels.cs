@@ -15,11 +15,17 @@ namespace ProjectG // 프로젝트 게임 영역
         private Transform[] broomVisuals; // 빗자루의 표시 부분
         private Vector3[] broomPositions; // 표시 부분의 기본 위치
         private Quaternion[] broomRotations; // 표시 부분의 기본 방향
+        private FlightCharacterRig[] rigs; // 일곱 조종사의 몸통과 표정 관절
 
         private void Awake() // 프리팹의 부모에서 발사와 비행 참조
         {
             weapon = GetComponentInParent<FlightWeapon>(); // 실제 캐릭터 선택 공급원
             flight = GetComponentInParent<FirstFlightController>(); // 실제 조종과 물리 속도
+            rigs = new FlightCharacterRig[riders.Length]; // 캐릭터마다 다른 기준 자세
+            for (int i = 0; i < riders.Length; i++) // 비활성 모델도 출격 전에 연결
+            {
+                rigs[i] = new FlightCharacterRig(riders[i], false, .42f + i * .37f); // 캐릭터마다 어긋난 호흡 시점
+            }
             Transform broom = flight.transform.Find("TrainingBroom"); // 발사 지점을 포함한 빗자루
             var visuals = new System.Collections.Generic.List<Transform>(); // 표시 부분 목록
             if (broom != null) // 빗자루 존재 확인
@@ -61,13 +67,15 @@ namespace ProjectG // 프로젝트 게임 영역
             incline = Mathf.Lerp(incline, -15f * Mathf.Clamp(localSpeed.y / speedLimit, -1f, 1f), blend); // 고도 애니메이션
             Quaternion attitude = Quaternion.Euler(incline, 0f, bank); // 이동 방향의 표시 자세
             riders[shown].localRotation = attitude; // 조종사 외형의 기울기
+            rigs[shown].Fly(Time.time, blend, bank, incline, flight.IsFocusHeld); // 현재 조종사의 착석·조준 자세
             for (int i = 0; i < broomVisuals.Length; i++) // 빗자루 외형별 자세 적용
             {
                 broomVisuals[i].localPosition = attitude * broomPositions[i]; // 회전 중심 기준 위치
                 broomVisuals[i].localRotation = attitude * broomRotations[i]; // 기본 방향을 유지한 회전
             }
-            float flutter = Mathf.Sin(Time.time * 5f) * 4f; // 부유와 추진에서의 작은 옷자락 움직임
-            mantlePivots[shown].localRotation = Quaternion.Euler(flutter, 0f, -bank * 0.28f); // 기체와 독립적인 옷자락 회전
+            float airflow = Mathf.Clamp01(localSpeed.magnitude / speedLimit); // 실제 이동에서 옷자락에 닿는 바람
+            float flutter = Mathf.Sin(Time.time * 5f) * (3f + airflow * 3f); // 이동 속도를 반영한 옷자락 진폭
+            mantlePivots[shown].localRotation = Quaternion.Euler(flutter - airflow * 6f, 0f, -bank * 0.28f); // 바람과 조종을 반영한 옷자락 회전
         }
     }
 }

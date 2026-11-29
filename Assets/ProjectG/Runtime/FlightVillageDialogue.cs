@@ -162,6 +162,7 @@ namespace ProjectG // 프로젝트 하늘섬 마을
         {
             visible = count; // 다음 프레임과 비교할 실제 표시 수
             bool done = visible == sections.Length; // 전체 문장을 읽을 수 있는 상태
+            npc.SetSpeaking(!done); // 실제 글자 공개에 맞춘 주민의 입과 손짓
             body.text = done ? words : words.Substring(0, sections[visible]); // 한글 결합 문자의 중간 분리 방지
             bool withChoices = done && ChoiceCount > 0; // 전체 문장이 나온 뒤에만 응답 표시
             if (options.activeSelf != withChoices) // 화살표 반응 예고가 바뀌는 경우

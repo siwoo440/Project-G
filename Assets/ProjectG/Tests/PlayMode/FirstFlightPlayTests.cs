@@ -75,6 +75,8 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 {
                     Assert.That(model.gameObject.activeSelf, Is.EqualTo(model.name == actor), model.name); // 출격한 조종사 외형만 렌더
                 }
+                Assert.That(models.Find(actor + "/Chest/HeadJoint/Face").GetComponent<MeshRenderer>(), Is.Not.Null, actor); // 일곱 조종사의 실제 얼굴 메시
+                Assert.That(models.Find(actor + "/Chest/LeftShoulderJoint/LeftWristJoint"), Is.Not.Null, actor); // 손의 개별 관절 연결
                 Assert.That(models.Find(actor + "/Mantle/OuterCloth").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("FoldedMantle"), actor); // 실제 메시가 연결된 의상
                 Component skills = pilot.GetComponent("FlightSkillController"); // 현재 기체의 장착 마력
                 bool reserve = actor is "Aria" or "Lumi" or "Vera" or "Iris"; // 마력석 또는 장식이 더하는 5점
@@ -949,11 +951,14 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             Transform rider = pilot.Find("PilotModels/Aria"); // 현재 조종사 모형
             Transform broomArt = broom.Find("Handle"); // 발사 지점과 분리된 빗자루 외형
             Transform muzzle = broom.Find("SpellMuzzle"); // 기존 마법 발사 지점
+            Transform shoulder = rider.Find("Chest/LeftShoulderJoint"); // 조종사의 실제 왼팔 관절
+            Quaternion shoulderRest = shoulder.localRotation; // 비행 전 관절 자세
             Quaternion broomRest = broomArt.localRotation; // 원래 빗자루 자세
             Vector3 muzzleRest = pilot.InverseTransformPoint(muzzle.position); // 조종체 기준 발사 위치
             Quaternion aimRest = pilot.rotation; // 원래 조준 방향
             SetKeys(Key.D); // 오른쪽 비행 입력
             yield return WaitFrames(55); // 가속과 자세 회전 대기
+            Assert.That(Quaternion.Angle(shoulderRest, shoulder.localRotation), Is.GreaterThan(2f)); // 좌우 비행 중 팔의 실제 관절 동작
             Assert.That(Quaternion.Angle(broomRest, broomArt.localRotation), Is.GreaterThan(10f)); // 빗자루도 오른쪽으로 기울기
             Assert.That(Quaternion.Angle(rider.localRotation * broomRest, broomArt.localRotation), Is.LessThan(1f)); // 탑승자와 빗자루의 같은 기울기
             Assert.That(Quaternion.Angle(aimRest, pilot.rotation), Is.LessThan(0.1f)); // 물리와 조준 회전 보존
@@ -991,7 +996,7 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             yield return LoadFlight(); // 입력과 적탄을 실제로 쓸 수 있는 비행 씬
             Transform pilot = FindPilot(); // 실제 비행 물리의 부모
             Transform aria = pilot.Find("PilotModels/Aria"); // 훈련의 초기 조종사 렌더 모형
-            Vector3 center = Camera.main.WorldToViewportPoint(aria.Find("Face").position); // 화면 좌하단의 조종사 얼굴
+            Vector3 center = Camera.main.WorldToViewportPoint(aria.Find("Chest/HeadJoint/Face").position); // 화면 좌하단의 조종사 얼굴
             Assert.That(center.x, Is.LessThan(0.5f)); // 화면 중심 조준점을 가리지 않는 왼쪽 배치
             Assert.That(center.y, Is.LessThan(0.5f)); // 얼굴과 조준점 사이의 세로 분리
             var original = aria.localRotation; // 출발의 중립 비행 자세
@@ -7846,6 +7851,8 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
             {
                 Transform npc = world.Find("VillageNPCs/" + residents[i]); // 각 NPC의 실제 월드 배치
                 Assert.That(npc.Find("StandingModel/Head").GetComponent<MeshRenderer>(), Is.Not.Null); // 3D 캐릭터 렌더러
+                Transform mouth = npc.Find("StandingModel/Head/FaceDetails/Mouth"); // 주민의 실제 입 메시
+                float restMouthHeight = mouth.localScale.y; // 말하기 전 기본 입 자세
                 var movement = walker.GetComponent<CharacterController>(); // 검증할 위치에서 기존 충돌 정리
                 movement.enabled = false; // 검증 위치 지정 전 캐릭터 제어기 잠시 끄기
                 walker.position = npc.position - Vector3.forward * 2.1f; // 입구 쪽 실제 대화 반경의 위치
@@ -7853,6 +7860,7 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
                 yield return WaitFrames(3); // 거리와 실제 F 안내 갱신
                 Assert.That(HudText(hud.Find("TalkPrompt/Label")), Does.Contain(speakers[i])); // 가장 가까운 F 상호작용만 표시
                 yield return TapVillage(Key.F); // 실제 키로 대사 시작
+                Assert.That(mouth.localScale.y, Is.GreaterThan(restMouthHeight)); // 대사 출력이 실제 입 자세 갱신
                 Assert.That(display.gameObject.activeSelf && photo.enabled && !overhead.enabled, Is.True); // 확대된 3D NPC 시점
                 Assert.That(Physics.Linecast(photo.transform.position, npc.Find("StandingModel/Head").position, 1 << 8, QueryTriggerInteraction.Ignore), Is.False); // 건물이나 지면이 얼굴을 가리지 않는 시점
                 Assert.That(hud.Find("Walking keys").gameObject.activeSelf, Is.False); // 대화창에 기본 조작 설명이 비치지 않음
@@ -8268,11 +8276,12 @@ namespace ProjectG.Tests // 프로젝트 검증 영역
 
         private static IEnumerator WaitForActiveScene(string scenePath) // 프레임 수에 의존하지 않는 씬 전환 확인
         {
-            float limit = Time.realtimeSinceStartup + 4f; // 허용되는 최대 로딩 시간
+            float limit = Time.realtimeSinceStartup + 30f; // 처음 불러오는 대형 씬의 최대 대기 시간
             while (SceneManager.GetActiveScene().path != scenePath && Time.realtimeSinceStartup < limit) // 현재 씬이 새로 바뀔 때까지 대기
             {
                 yield return null; // 비동기 로드의 다음 프레임
             }
+            Assert.That(SceneManager.GetActiveScene().path, Is.EqualTo(scenePath)); // 로드되지 않은 씬에서 추가 시험 중단
             yield return null; // 새 씬에서 메뉴와 버튼의 Start 실행
         }
 

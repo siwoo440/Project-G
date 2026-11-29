@@ -248,6 +248,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
 
         public FlightStoryProtectedTarget Protection(string id) => id != null && protections.TryGetValue(id, out FlightStoryProtectedTarget value) ? value : null; // 보호 대상 결과 선택
         public bool IsProtectionActive(string id) => Attempt != null && binding != null && binding.protections.Any(p => p.id == id && (Stage.id == "ST-8-OP" || p.sceneIds.Contains(Attempt.CurrentSceneId))); // 보호 활성 결과 선택
+        internal FlightStoryPrologueTrial Prologue => binding == null ? null : binding.GetComponent<FlightStoryPrologueTrial>(); // 실제 프롤로그 현장과 화면 안내의 공통 참조
 
         public bool ReportEvidence(string runId, string sceneId, string factId, bool present) // 장면 ID 처리
         {
@@ -526,6 +527,11 @@ namespace ProjectG // 프로젝트 G 실행 영역
             FlightStoryWave wave = Catalog.waves.FirstOrDefault(item => item.id == waveId && item.stageId == Stage.id && item.sceneId == Attempt.CurrentSceneId); // 현재 구간과 장면의 유한 배치
             return wave != null && spawned.TryGetValue(wave.id, out int count) && count == wave.SlotCount // 모든 실제 슬롯이 만들어진 상태
                 && actors.Where(actor => actor.Wave.id == wave.id).All(actor => actor.Unit != null && (actor.Defeated || actor.Resolved || HasSafeExit(actor))); // 실제 처치 또는 검증된 안전 이탈
+        }
+
+        internal bool IsCurrentWaveSuppressed(string waveId) // 실제 교전에서 비살상 저지가 끝난 상태
+        {
+            return Ready && !Finished && !stopping && actors.Any(actor => actor.Wave.id == waveId && actor.Wave.sceneId == Attempt.CurrentSceneId && actor.Unit != null && actor.Unit.IsSuppressed); // 현재 장면의 실제 저지 게이지 결과
         }
 
         private bool ThreatsSafe(string scene) // 장면 처리

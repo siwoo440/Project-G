@@ -626,9 +626,18 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal void UnregisterStoryRewardSource(FlightEnemy enemy) // 보상 원본 처리
         {
-            experience?.UnregisterStorySource(enemy); // 적 처리
-            drops?.UnregisterStorySource(enemy); // 적 처리
-            pilot.GetComponent<FlightSkillController>()?.UnregisterStorySource(enemy); // 적 처리
+            if (experience != null) // 씬 해제 순서에 관계없이 남은 경험치 연결만 정리
+            {
+                experience.UnregisterStorySource(enemy); // 현재 적의 경험치 구독 해제
+            }
+            if (drops != null) // 씬 해제 뒤 이미 제거된 획득물 처리기 보호
+            {
+                drops.UnregisterStorySource(enemy); // 현재 적의 획득물 구독 해제
+            }
+            if (pilot != null) // 복귀 요청에서 먼저 제거된 조종사 보호
+            {
+                pilot.GetComponent<FlightSkillController>()?.UnregisterStorySource(enemy); // 남아 있는 스킬 보상 구독 해제
+            }
             FindFirstObjectByType<FlightScoreHud>()?.UnregisterStorySource(enemy); // 적 처리
         }
     }

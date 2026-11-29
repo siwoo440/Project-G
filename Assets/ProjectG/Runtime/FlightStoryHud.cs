@@ -12,6 +12,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
         private Text goal; // 필요한 현장 작업과 진행 키
         private string lastScene; // 마지막으로 표시한 장면
         private string lastError; // 최근 대기·오류 안내
+        private string lastTask; // 현재 현장 행동 안내
 
         public void Bind(FlightStoryDirector value) // 전장의 임무 실행기 연결
         {
@@ -59,15 +60,18 @@ namespace ProjectG // 프로젝트 G 실행 영역
             }
             string sceneId = director.Ready ? director.Attempt.CurrentSceneId : string.Empty; // 실제 실행 중인 장면
             string error = director.Error; // 현재 검증 실패 또는 대기 상태
-            if (lastScene == sceneId && lastError == error) // 읽기 상태 변경 여부
+            string task = director.Prologue?.CurrentTask; // 프롤로그의 현재 실제 확인 지점
+            if (lastScene == sceneId && lastError == error && lastTask == task) // 읽기 상태 변경 여부
             {
                 return; // 글자 레이아웃의 프레임마다 갱신 방지
             }
             lastScene = sceneId; // 이번에 표시할 장면
             lastError = error; // 이번에 표시할 대기 이유
+            lastTask = task; // 이번에 표시할 현장 조작
             heading.text = director.Catalog?.Scene(sceneId)?.title ?? "임무 준비 중"; // 실제 장면 제목
             string objective = director.Catalog?.Objective(sceneId)?.goal; // 원문 목표의 실행 문구
-            goal.text = !string.IsNullOrEmpty(error) ? error : string.IsNullOrEmpty(objective) ? string.Empty : objective + "\n현장 확인 후 F8로 진행"; // 현재 작업이나 대기 이유
+            string instruction = string.IsNullOrEmpty(task) ? "현장 확인 후 F8로 진행" : task; // 현재 위치에서 필요한 조작 또는 다음 장면 안내
+            goal.text = !string.IsNullOrEmpty(error) ? error : string.IsNullOrEmpty(objective) ? string.Empty : objective + "\n" + instruction; // 현재 작업이나 대기 이유
         }
 
         private Text CreateLabel(Font font, string label, int size, Vector2 min, Vector2 max) // 기존 글꼴을 재사용하는 HUD 라벨

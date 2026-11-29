@@ -9,7 +9,7 @@ namespace ProjectG.Tests // 프롤로그 시험 배치 검증
     public sealed class FlightStoryPrologueTrialTests // 원문 장면과 실제 프리팹 연결 확인
     {
         [Test] // 실제 배치가 발행하는 장면 증거의 구조 검증
-        public void TrialPrefabBindsTheFirstThreeScenesAndKeepsLaterScenesLocked() // 프롤로그 관측·접근·인계의 제작 경계
+        public void TrialPrefabBindsTheSevenPrologueScenes() // 프롤로그 전체의 현장 제작과 배치 검수
         {
             GameObject prefab = Resources.Load<GameObject>("StoryBindings/ST-P-1"); // 실제 출격 메뉴가 읽는 위치
             Assert.That(prefab, Is.Not.Null, "프롤로그 시험 배치 리소스"); // 작성한 시험 프리팹 확인
@@ -22,14 +22,14 @@ namespace ProjectG.Tests // 프롤로그 시험 배치 검증
                 Assert.That(actors.Count(actor => actor.name == name), Is.EqualTo(1), name); // 이름마다 정확히 하나의 인물 배치
             }
             Type type = binding.GetType(); // 런타임 컴포넌트의 장면 조회
-            for (int index = 1; index <= 3; index++) // 89일차에 배치할 장면 숫자
+            for (int index = 1; index <= 7; index++) // 프롤로그에 등록된 전체 장면의 수
             {
                 object scene = type.GetMethod("Scene").Invoke(binding, new object[] { $"P-S{index:00}" }); // 현재 장면의 실제 연결
                 var producers = (MonoBehaviour[])scene.GetType().GetField("evidenceProducers").GetValue(scene); // 물리 관측을 발행할 컴포넌트
                 Assert.That(producers.Length, Is.GreaterThan(0)); // 비어 있지 않은 원문 목표
                 Assert.That(producers.All(producer => producer != null), Is.True, $"P-S{index:00}의 실제 생산자"); // 해당 장면의 전체 증거 생산자
             }
-            Assert.That(type.GetField("spatialSafetyReviewed").GetValue(binding), Is.False); // 후속 장면과 안전 검수가 완료될 때까지 출격 제한
+            Assert.That(type.GetField("spatialSafetyReviewed").GetValue(binding), Is.True); // 프롤로그 시험 경로의 검수 상태
         }
 
         [Test] // 구조선 접근과 각 주민 구조 수치의 실제 프리팹 확인

@@ -241,12 +241,16 @@ namespace ProjectG // 프로젝트 G 실행 영역
         }
 
         public FlightStoryProtectedTarget Protection(string id) => id != null && protections.TryGetValue(id, out FlightStoryProtectedTarget value) ? value : null; // 보호 대상 결과 선택
-        public bool IsProtectionActive(string id) => Attempt != null && binding != null && binding.protections.Any(p => p.id == id && (Stage.id == "ST-8-OP" || p.sceneIds.Contains(Attempt.CurrentSceneId))); // 보호 활성 결과 선택
+        public bool IsProtectionActive(string id) => Attempt != null && binding != null // 현재 출격의 보호 연결 확인
+            && (Stage.id != "ST-3-1" || id != "rescue_ship" || ChapterThreeConvoy?.RescueProtectionActive == true) // 출항이 허가된 실제 구조선의 보호 활성
+            && binding.protections.Any(p => p.id == id && (Stage.id == "ST-8-OP" || p.sceneIds.Contains(Attempt.CurrentSceneId))); // 현재 장면에 연결된 보호 대상
         internal FlightStoryPrologueTrial Prologue => binding == null ? null : binding.GetComponent<FlightStoryPrologueTrial>(); // 실제 프롤로그 현장과 화면 안내의 공통 참조
         internal FlightStoryChapterOneTrial ChapterOne => binding == null ? null : binding.GetComponent<FlightStoryChapterOneTrial>(); // 실제 1장 현장과 화면 안내의 공통 참조
         internal FlightStoryObservatoryTrial Observatory => binding == null ? null : binding.GetComponent<FlightStoryObservatoryTrial>(); // 관측소의 실제 방어와 후속 정찰 제어기
         internal FlightStoryChapterTwoEntry ChapterTwoEntry => binding == null ? null : binding.GetComponent<FlightStoryChapterTwoEntry>(); // 제2장 비전투 현장 목표
         internal FlightStoryChapterTwoEvacuation ChapterTwoEvacuation => binding == null ? null : binding.GetComponent<FlightStoryChapterTwoEvacuation>(); // 카르덴 저지와 양측 대피 현장
+        internal FlightStoryChapterThreeConvoy ChapterThreeConvoy => binding == null ? null : binding.GetComponent<FlightStoryChapterThreeConvoy>(); // 제3장의 보급과 귀환 호위
+        internal FlightStoryChapterThreeStabilization ChapterThreeStabilization => binding == null ? null : binding.GetComponent<FlightStoryChapterThreeStabilization>(); // 제3장의 안정화 설비와 관측
         internal static bool PlayerCombatAllowed => Active == null || Active.Stage == null || Active.AllowsPlayerCombat(); // 일반 전투와 스토리 임무의 실제 교전 허용
         internal bool CanDriveFieldObjectives => Ready && !Finished && !stopping && pendingPatch == null; // 종료와 저장 대기에 멈추는 실제 현장 작업
 
@@ -269,6 +273,14 @@ namespace ProjectG // 프로젝트 G 실행 영역
 
         private bool AllowsPlayerCombat() // 현장 위험과 교전 여부에 따른 무기 사용 조건
         {
+            if (Stage.id == "ST-3-1") // 비전투 사전 조사와 교전 이후 구조 복귀의 별도 구간
+            {
+                return Attempt?.CombatStarted == true && Attempt.CurrentSceneId == "C03-S04" && ChapterThreeConvoy?.ThreatsCleared != true; // 유한 갑판 위협 처리 중에만 공격 허용
+            }
+            if (Stage.id == "ST-3-2") // 안정화 시험의 실제 방어 구간 확인
+            {
+                return Attempt?.CombatStarted == true && Attempt.CurrentSceneId == "C03-S06"; // 교전 전 운용 준비와 승인 장면의 사격 차단
+            }
             if (Stage.id != "ST-2-2") // 별도 사격 중단 규칙이 없는 출격
             {
                 return Stage.hasCombat; // 카탈로그의 비전투 임무 유형 반영
@@ -427,7 +439,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 if (boss && active != 0 || !boss && actors.Any(x => x.Unit != null && x.Unit.CanThreaten && x.Unit.ProfileId.StartsWith("B-", StringComparison.Ordinal))) // 설정 ID 조건 확인
                     continue; // 다음 항목 진행
                 Vector3 position = place.spawnPoints[next].position; // 실제 출현 공간의 중심
-                if (profileId == "E-OBS" && Stage.id == "ST-1-2" && actors.Any(actor => actor.Unit != null && !actor.Defeated && !actor.Unit.HasExited && (actor.Unit.transform.position - position).sqrMagnitude < 4f * profile.Radius * profile.Radius)) // 실제 개체 두 마리의 출현 반경 중첩 확인
+                bool separatedWave = profileId == "E-OBS" && Stage.id == "ST-1-2" || profileId == "E-SWALLOW" && Stage.id == "ST-3-1"; // 출현 위치를 공유하는 서로 다른 유한 배치
+                if (separatedWave && actors.Any(actor => actor.Unit != null && !actor.Defeated && !actor.Unit.HasExited && (actor.Unit.transform.position - position).sqrMagnitude < 4f * profile.Radius * profile.Radius)) // 실제 개체 두 마리의 출현 반경 중첩 확인
                     continue; // 직전 개체가 출현 위치를 벗어날 때까지 대기
                 if (wave.id != "W_C02_02" && binding.protections.Any(p => IsProtectionActive(p.id) && p.body != null && Vector3.Distance(position, p.body.transform.TransformPoint(p.body.LocalCenter)) < 20f + p.body.Radius)) // 개체 출현 보호 거리와 비공격 고정 잔해 예외
                     continue; // 다음 항목 진행
@@ -436,6 +449,9 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 if (unit == null) // 스토리 씬 연결 조건 확인
                     continue; // 다음 항목 진행
                 unit.NeedsAttackPreview = wave.id == "W_C01_01" || wave.id == "W_C02_01"; // 저지 전에 실제 공격 방향 확인
+                unit.GuardRightLane = wave.id == "W_C03_05"; // 중앙 시전 구역을 피하는 오른쪽 돌진 경로
+                unit.UseSpatialAim = profileId == "E-SWALLOW" && Stage.id == "ST-3-1" // 갑판까지 내려올 수 있는 보급 호위 지상 조준
+                    || (wave.id == "W_C03_04" || wave.id == "W_C03_06") && profileId == "E-AIM"; // 연결부에 닿을 수 있는 고도 차의 실제 조준
                 if (!Attempt.CombatStarted) // 전투 조건 확인
                 {
                     string started = RewardEligibleMode ? FlightProgress.Current.BeginStory(Attempt.RunId, weapon.ActivePilot, Stage.id) : Attempt.RunId; // 시도 ID 값 구성

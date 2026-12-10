@@ -124,6 +124,8 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
                 yield return FlightStoryChapterOnePlayTests.PlayUnlockedChapterAndSettle(isolated, gold); // 실제 프롤로그 저장으로 해금된 1장 임무 검증
                 yield return FlightStoryObservatoryPlayTests.PlayUnlockedAndSettle(isolated, ReloadStore); // 관측소 정산 뒤 안전 장면 재진입과 2장 해금
                 yield return FlightStoryChapterTwoPlayTests.PlayUnlockedAndSettle(isolated, ReloadStore); // 제2장 비전투 조사와 저지·분리 대피·안전 재개
+                yield return FlightStoryChapterThreeConvoyPlayTests.PlayAndSettle(isolated, ReloadStore); // 제3장 실제 보급선과 구조선의 편도·귀환 호위
+                yield return FlightStoryChapterThreeStabilizationTests.PlayAndSettle(isolated, ReloadStore); // 별도 안정화 방어와 안전 저장 재개
 
                 object ReloadStore() // 실제 저장 파일을 닫았다 다시 읽는 동일 시험 경로
                 {

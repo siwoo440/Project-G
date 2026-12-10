@@ -45,6 +45,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
         internal int GaugeHealth => gauge == null ? (profile == null ? 1 : profile.Gauge) : gauge.Health; // 게이지 체력 결과 선택
         internal bool HasAttackPreview { get; private set; } // 현재 개체가 안전하게 표시한 실제 공격 방향
         internal bool NeedsAttackPreview { get; set; } // 첫 공격 방향을 표시하기 전 보존할 저지 게이지
+        internal bool GuardRightLane { get; set; } // 통로 방어에서 중앙 시전 구역을 피하는 돌진 제한
+        internal bool UseSpatialAim { get; set; } // 통로의 실제 높이 차를 포함하는 직선탄 조준
         public event Action<FlightStoryCombatant> Suppressed, Exited, Defeated; // 이벤트 값
         public event Action<FlightStoryCombatant, Vector3, Vector3, float, int> ContactSweep; // 이벤트 값
 
@@ -354,7 +356,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
             if (clock.Stage == FlightStoryAttackStage.Idle && now >= nextCycle) // 공격 구간 조건 확인
             {
                 currentPattern = patterns.Count > 0 ? patterns[gauge.Phase - 1] : OrdinaryCycle(); // 현재 패턴 값 갱신
-                lockedDirection = Vector3.ProjectOnPlane(pilot.transform.position - transform.position, Vector3.up).normalized; // 스토리 씬 연결 값 갱신
+                Vector3 targetDirection = pilot.transform.position - transform.position; // 접근 개체와 조종사 사이의 실제 조준 방향
+                lockedDirection = (UseSpatialAim ? targetDirection : Vector3.ProjectOnPlane(targetDirection, Vector3.up)).normalized; // 지정 직선탄만 실제 고도를 포함한 고정 조준
                 if (lockedDirection.sqrMagnitude < 0.0001f) // 스토리 씬 연결 조건 확인
                     lockedDirection = Yaw(anchor) * Vector3.back; // 스토리 씬 연결 값 갱신
                 lockedOrigin = patterns.Count > 0 ? World(anchor, new Vector3(0f, 4f, 44f)) + (transform.position - home) : transform.position; // 출처 값 갱신
@@ -369,7 +372,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 chargeStarted = false; // 스토리 씬 연결 값 갱신
                 nextCycle = now + profile.Period; // 다음 값 갱신
                 warning.SetPosition(0, lockedOrigin); // 출처 처리
-                warning.SetPosition(1, lockedOrigin + lockedDirection * (currentPattern.Geometry == FlightStoryGeometry.Charge ? 28f : 32f)); // 현재 패턴 값 구성
+                float warningDistance = GuardRightLane ? ChargeDistance(currentPattern) : currentPattern.Geometry == FlightStoryGeometry.Charge ? 28f : 32f; // 제한한 실제 돌진 거리의 예고 길이
+                warning.SetPosition(1, lockedOrigin + lockedDirection * warningDistance); // 확정된 사격·돌진 예고 끝점
                 HasAttackPreview = true; // 실제 공격 경로를 검사해 예고 방향을 표시한 개체
             }
             warning.enabled = clock.Stage == FlightStoryAttackStage.Telegraph; // 예고 값 갱신
@@ -397,7 +401,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 Id = profile.Id, // ID 값 갱신
                 BossId = profile.Id, // ID 값 갱신
                 Phase = 1, // 단계 값 갱신
-                Telegraph = profile.Telegraph, // 스토리 씬 연결 값 갱신
+                Telegraph = GuardRightLane && !VisibleToPilot() ? Mathf.Max(1.5f, profile.Telegraph) : profile.Telegraph, // 화면 밖 돌진의 긴 방향 예고
                 Bursts = 1, // 스토리 씬 연결 값 갱신
                 Count = charge ? 0 : 1, // 개수 값 갱신
                 Speed = profile.Speed, // 스토리 씬 연결 값 갱신
@@ -438,7 +442,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 return false; // 현재 조건 불충족
             if (delayed && now < clock.AttackStarted + 1.1d) // 공격 조건 확인
                 return false; // 현재 조건 불충족
-            float distance = patterns.Count == 0 ? 24f : delayed ? 21f : 28f; // 개수 값 구성
+            float distance = ChargeDistance(currentPattern); // 실제 중앙 보호 경계로 제한한 돌진 거리
             float speed = patterns.Count == 0 ? profile.Speed : 14f; // 설정 값 구성
             chargeStarted = true; // 스토리 씬 연결 값 갱신
             if (now < rootedUntil) // 현재 시각 조건 확인
@@ -523,13 +527,37 @@ namespace ProjectG // 프로젝트 G 실행 영역
 
         private bool AttackRouteClear(FlightStoryPatternProfile pattern) // 공격 경로 클리어 처리
         {
-            float distance = pattern.Geometry == FlightStoryGeometry.FanCharge ? 21f : patterns.Count > 0 ? 28f : 24f; // 개수 값 구성
             if (pattern.Geometry == FlightStoryGeometry.Charge || pattern.Geometry == FlightStoryGeometry.FanCharge) // 패턴 조건 확인
             {
+                float distance = ChargeDistance(pattern); // 지정 경계에서 멈추는 고정 돌진 길이
                 Vector3 end = transform.position + lockedDirection * distance; // 종료 값 구성
                 return InsideArena(end) && PathClear(transform.position, end, profile.Radius); // 반경 결과 반환
             }
             return true; // 현재 조건 충족
+        }
+
+        private float ChargeDistance(FlightStoryPatternProfile pattern) // 실제 접근 경계의 고정 직선 구간
+        {
+            float nominal = patterns.Count == 0 ? 24f : pattern.Geometry == FlightStoryGeometry.FanCharge ? 21f : 28f; // 카탈로그의 패턴별 기본 돌진 거리
+            if (!GuardRightLane) // 제한이 없는 기존 전투의 거리
+            {
+                return nominal; // 기존 전투의 원문 거리 유지
+            }
+            float horizontal = (Quaternion.Inverse(Yaw(anchor)) * lockedDirection).x; // 중앙으로 향하는 지역 좌표 성분
+            Vector3 origin = clock.Stage == FlightStoryAttackStage.Idle ? transform.position : chargeOrigin; // 예고 전과 실제 돌진의 고정 시작 위치
+            float right = Local(origin).x - 12f - profile.Radius; // 시전 구역과 개체 반경을 뺀 여유 거리
+            return horizontal < -.0001f ? Mathf.Clamp(right / -horizontal, 0f, nominal) : nominal; // 중앙 보호 경계 밖에서 멈추는 직선 거리
+        }
+
+        private bool VisibleToPilot() // 실제 비행 카메라의 방향 예고 가시 여부
+        {
+            Camera view = Camera.main; // 플레이 중인 기본 비행 카메라
+            if (view == null) // 화면 방향을 얻을 수 없는 상태
+            {
+                return false; // 긴 방향 예고에 사용하는 안전한 화면 밖 판정
+            }
+            Vector3 viewport = view.WorldToViewportPoint(transform.position); // 실제 화면에서 돌진 개체가 차지하는 위치
+            return viewport.z > 0f && viewport.x >= 0f && viewport.x <= 1f && viewport.y >= 0f && viewport.y <= 1f; // 조종사 화면 안의 가시 위치
         }
 
         private void SetDefaultRetreat(Vector3 spawn) // 출현 처리

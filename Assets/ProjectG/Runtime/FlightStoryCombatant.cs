@@ -386,7 +386,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 else // 기본 조건 분기
                     clock.RefuseBurst(now); // 현재 시각 처리
             }
-            bool ordinaryContact = patterns.Count == 0 && profile.Id != "E-CHARGE" && profile.Id != "E-ARCHIVE"; // ID 값 구성
+            bool ordinaryContact = patterns.Count == 0 && profile.Id != "E-CHARGE" && profile.Id != "E-ARCHIVE" && profile.Id != "E-EEL"; // 접촉 피해가 지정된 일반 개체 확인
             if (ordinaryContact || (profile.Id == "B-RAY" && clock.Stage != FlightStoryAttackStage.Telegraph)) // 공격 구간 조건 확인
                 Contact(transform.position, transform.position, 15); // 스토리 씬 연결 처리
             previousPilot = pilot.transform.position; // 조종사 값 갱신

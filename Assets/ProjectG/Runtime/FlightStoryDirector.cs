@@ -251,6 +251,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
         internal FlightStoryChapterTwoEvacuation ChapterTwoEvacuation => binding == null ? null : binding.GetComponent<FlightStoryChapterTwoEvacuation>(); // 카르덴 저지와 양측 대피 현장
         internal FlightStoryChapterThreeConvoy ChapterThreeConvoy => binding == null ? null : binding.GetComponent<FlightStoryChapterThreeConvoy>(); // 제3장의 보급과 귀환 호위
         internal FlightStoryChapterThreeStabilization ChapterThreeStabilization => binding == null ? null : binding.GetComponent<FlightStoryChapterThreeStabilization>(); // 제3장의 안정화 설비와 관측
+        internal FlightStoryChapterFourWaterway ChapterFourWaterway => binding == null ? null : binding.GetComponent<FlightStoryChapterFourWaterway>(); // 제4장의 수로 호위와 문양 조사
+        internal FlightStoryChapterFourEntry ChapterFourEntry => binding == null ? null : binding.GetComponent<FlightStoryChapterFourEntry>(); // 제4장의 비전투 통과와 최초 교신
         internal static bool PlayerCombatAllowed => Active == null || Active.Stage == null || Active.AllowsPlayerCombat(); // 일반 전투와 스토리 임무의 실제 교전 허용
         internal bool CanDriveFieldObjectives => Ready && !Finished && !stopping && pendingPatch == null; // 종료와 저장 대기에 멈추는 실제 현장 작업
 
@@ -273,6 +275,10 @@ namespace ProjectG // 프로젝트 G 실행 영역
 
         private bool AllowsPlayerCombat() // 현장 위험과 교전 여부에 따른 무기 사용 조건
         {
+            if (Stage.id == "ST-4-2") // 물길 격리와 안전 조사의 사격 경계
+            {
+                return Attempt?.CombatStarted == true && Attempt.CurrentSceneId == "C04-S03" && ChapterFourWaterway?.ThreatPresent == true; // 실제 장어 위협이 남아 있는 호위에서만 사격 가능
+            }
             if (Stage.id == "ST-3-1") // 비전투 사전 조사와 교전 이후 구조 복귀의 별도 구간
             {
                 return Attempt?.CombatStarted == true && Attempt.CurrentSceneId == "C03-S04" && ChapterThreeConvoy?.ThreatsCleared != true; // 유한 갑판 위협 처리 중에만 공격 허용
@@ -451,7 +457,8 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 unit.NeedsAttackPreview = wave.id == "W_C01_01" || wave.id == "W_C02_01"; // 저지 전에 실제 공격 방향 확인
                 unit.GuardRightLane = wave.id == "W_C03_05"; // 중앙 시전 구역을 피하는 오른쪽 돌진 경로
                 unit.UseSpatialAim = profileId == "E-SWALLOW" && Stage.id == "ST-3-1" // 갑판까지 내려올 수 있는 보급 호위 지상 조준
-                    || (wave.id == "W_C03_04" || wave.id == "W_C03_06") && profileId == "E-AIM"; // 연결부에 닿을 수 있는 고도 차의 실제 조준
+                    || (wave.id == "W_C03_04" || wave.id == "W_C03_06") && profileId == "E-AIM" // 연결부에 닿을 수 있는 고도 차의 실제 조준
+                    || wave.id == "W_C04_01" && profileId == "E-EEL"; // 수로의 보호 구획에 닿을 수 있는 장어의 곡선탄 조준
                 if (!Attempt.CombatStarted) // 전투 조건 확인
                 {
                     string started = RewardEligibleMode ? FlightProgress.Current.BeginStory(Attempt.RunId, weapon.ActivePilot, Stage.id) : Attempt.RunId; // 시도 ID 값 구성

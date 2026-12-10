@@ -479,19 +479,19 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 transform.position = next; // 스토리 씬 연결 값 갱신
                 rockLanded = (next - bottom).sqrMagnitude < 0.001f; // 스토리 씬 연결 값 갱신
             }
-            if (!rockHit) // 피격 조건 확인
-                rockHit = Contact(before, transform.position, 10); // 피격 값 갱신
+            rockHit |= Contact(before, transform.position, 10, !rockHit); // 조종사 피격과 별도로 계속 확인하는 지지부 접촉
         }
 
-        private bool Contact(Vector3 from, Vector3 to, int damage) // 피해 처리
+        private bool Contact(Vector3 from, Vector3 to, int damage, bool checkPilot = true) // 접촉 경로와 독립 대상의 피해
         {
             if (!CanThreaten) // 스토리 씬 연결 조건 확인
                 return false; // 현재 조건 불충족
-            ContactSweep?.Invoke(this, from, to, profile.Radius, damage); // 피해 처리
-            if (!CanThreaten) // 스토리 씬 연결 조건 확인
+            float radius = profile.Id == "H-ROCK" ? 1.2f : profile.Radius; // 후속 낙석 위험 면적과 기존 개체 반경
+            ContactSweep?.Invoke(this, from, to, radius, damage); // 보호 대상의 실제 접촉 피해
+            if (!checkPilot || !CanThreaten) // 이미 피해를 준 조종사 또는 중단 상태 확인
                 return false; // 현재 조건 불충족
             bool near = false, awarded = true; // 스토리 씬 연결 값 구성
-            return pilot.ResolveThreat(from - previousPilot, to - pilot.transform.position, profile.Radius, damage, ref near, ref awarded); // 피해 결과 반환
+            return pilot.ResolveThreat(from - previousPilot, to - pilot.transform.position, radius, damage, ref near, ref awarded); // 조종사의 해당 위험 반경 판정
         }
 
         internal bool TryKnockback(Vector3 direction, float distance) // 스토리 씬 연결 처리

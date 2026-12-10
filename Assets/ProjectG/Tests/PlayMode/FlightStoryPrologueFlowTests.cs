@@ -123,6 +123,7 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
                 Assert.That(Value(isolated, "Gold"), Is.EqualTo(gold)); // 안전 조사와 출발의 중복 보상 없음
                 yield return FlightStoryChapterOnePlayTests.PlayUnlockedChapterAndSettle(isolated, gold); // 실제 프롤로그 저장으로 해금된 1장 임무 검증
                 yield return FlightStoryObservatoryPlayTests.PlayUnlockedAndSettle(isolated, ReloadStore); // 관측소 정산 뒤 안전 장면 재진입과 2장 해금
+                yield return FlightStoryChapterTwoPlayTests.PlayUnlockedAndSettle(isolated, ReloadStore); // 제2장 비전투 조사와 저지·분리 대피·안전 재개
 
                 object ReloadStore() // 실제 저장 파일을 닫았다 다시 읽는 동일 시험 경로
                 {

@@ -330,7 +330,7 @@ namespace ProjectG // 프로젝트 게임 영역
                 float charge = enhancements != null ? enhancements.GrazeScale : 1f; // 근접 충전의 실제 배율
                 ultimate = Mathf.Min(100f, ultimate + (vitals.Grazes - recordedGrazes) * 10f * charge); // 소수도 보존하는 그레이즈 보상
                 recordedGrazes = vitals.Grazes; // 중복 에너지 지급 방지
-                if (keyboard != null) // 실제 키 입력 확인
+                if (keyboard != null && FlightStoryDirector.PlayerCombatAllowed) // 실제 키 입력과 스토리의 공격 허용 확인
                 {
                     if (bindings.Pressed(keyboard, FlightAction.Special)) // 설정한 고유기 입력
                     {
@@ -414,7 +414,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         public bool TryUseCard(FlightMagicEffect effect, int cost) // 현재 카드의 성공한 실행에만 비용 차감
         {
-            if (Time.timeScale == 0f || !pilot.CanFly || !pilot.IsAimView || mana < cost || !Activate(effect)) // 실제 사용 자원과 효과 확인
+            if (!FlightStoryDirector.PlayerCombatAllowed || Time.timeScale == 0f || !pilot.CanFly || !pilot.IsAimView || mana < cost || !Activate(effect)) // 비전투 제한과 실제 사용 자원 확인
             {
                 return false; // 카드 순서와 마력을 보존
             }
@@ -437,7 +437,7 @@ namespace ProjectG // 프로젝트 게임 영역
 
         internal bool CanSpendCraftedMana() // 카드와 같은 조준·생존 조건
         {
-            return Time.timeScale > 0f && pilot.CanFly && pilot.IsAimView; // 메뉴와 둘러보기에서 실전 제작 마법 차단
+            return FlightStoryDirector.PlayerCombatAllowed && Time.timeScale > 0f && pilot.CanFly && pilot.IsAimView; // 비전투 임무와 메뉴·둘러보기에서 실전 제작 마법 차단
         }
 
         internal bool HasCraftedMana(float cost) // 소수점 마력을 포함한 시전 가능 여부

@@ -140,6 +140,11 @@ namespace ProjectG // 프로젝트 게임 영역
 
         private void LateUpdate() // 조준 방향으로 자동 사격
         {
+            if (!FlightStoryDirector.PlayerCombatAllowed) // 비전투 스토리에서 무기 안전 상태 유지
+            {
+                reticle.enabled = false; // 안전 진입 중 조준점 감춤
+                return; // 관측 중 자동 사격과 후속탄 금지
+            }
             if (Time.timeScale == 0f) // 카드 선택 동안 발사 금지
             {
                 return; // 조준과 자동탄 모두 정지

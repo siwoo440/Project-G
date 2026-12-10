@@ -14,6 +14,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
             internal FlightStoryCombatant Unit; // 스토리 씬 연결 값
             internal FlightStoryWave Wave; // 웨이브 값
             internal FlightStoryWavePlacement Placement; // 웨이브 값
+            internal Collider ExitAirspace; // 현재 개체에 지정된 실제 이탈 공역
             internal double SpawnedAt, OutsideSince = double.NaN; // 스토리 씬 연결 값
             internal bool Defeated, Resolved, RetreatStarted; // 퇴각 값
         }
@@ -250,6 +251,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
         public bool IsProtectionActive(string id) => Attempt != null && binding != null && binding.protections.Any(p => p.id == id && (Stage.id == "ST-8-OP" || p.sceneIds.Contains(Attempt.CurrentSceneId))); // 보호 활성 결과 선택
         internal FlightStoryPrologueTrial Prologue => binding == null ? null : binding.GetComponent<FlightStoryPrologueTrial>(); // 실제 프롤로그 현장과 화면 안내의 공통 참조
         internal FlightStoryChapterOneTrial ChapterOne => binding == null ? null : binding.GetComponent<FlightStoryChapterOneTrial>(); // 실제 1장 현장과 화면 안내의 공통 참조
+        internal FlightStoryObservatoryTrial Observatory => binding == null ? null : binding.GetComponent<FlightStoryObservatoryTrial>(); // 관측소의 실제 방어와 후속 정찰 제어기
         internal bool CanDriveFieldObjectives => Ready && !Finished && !stopping && pendingPatch == null; // 종료와 저장 대기에 멈추는 실제 현장 작업
 
         public bool ReportEvidence(string runId, string sceneId, string factId, bool present) // 장면 ID 처리
@@ -393,12 +395,16 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 if (active >= wave.maxAlive) // 최대 생존 조건 확인
                     continue; // 다음 항목 진행
                 string profileId = Expand(wave).ElementAt(next); // 설정 ID 값 구성
+                FlightStoryEnemyProfile profile = FlightStoryCombatProfiles.FindEnemy(profileId); // 출현 개체의 반경과 보상 설정
                 bool boss = profileId.StartsWith("B-", StringComparison.Ordinal); // 설정 ID 값 구성
                 if (boss && active != 0 || !boss && actors.Any(x => x.Unit != null && x.Unit.CanThreaten && x.Unit.ProfileId.StartsWith("B-", StringComparison.Ordinal))) // 설정 ID 조건 확인
                     continue; // 다음 항목 진행
-                Vector3 local = binding.stageAnchor.InverseTransformPoint(place.spawnPoints[next].position); // 다음 값 구성
-                if (binding.protections.Any(p => IsProtectionActive(p.id) && p.body != null && Vector3.Distance(place.spawnPoints[next].position, p.body.transform.TransformPoint(p.body.LocalCenter)) < 20f + p.body.Radius)) // 보호 활성 조건 확인
+                Vector3 position = place.spawnPoints[next].position; // 실제 출현 공간의 중심
+                if (profileId == "E-OBS" && Stage.id == "ST-1-2" && actors.Any(actor => actor.Unit != null && !actor.Defeated && !actor.Unit.HasExited && (actor.Unit.transform.position - position).sqrMagnitude < 4f * profile.Radius * profile.Radius)) // 실제 개체 두 마리의 출현 반경 중첩 확인
+                    continue; // 직전 개체가 출현 위치를 벗어날 때까지 대기
+                if (binding.protections.Any(p => IsProtectionActive(p.id) && p.body != null && Vector3.Distance(position, p.body.transform.TransformPoint(p.body.LocalCenter)) < 20f + p.body.Radius)) // 보호 활성 조건 확인
                     continue; // 다음 항목 진행
+                Vector3 local = binding.stageAnchor.InverseTransformPoint(position); // 카탈로그 기준점의 상대 출현 좌표
                 FlightStoryCombatant unit = FlightStoryCombatant.Create(binding.enemyTemplate, profileId, pool, pilot, binding.stageAnchor, local); // 설정 ID 값 구성
                 if (unit == null) // 스토리 씬 연결 조건 확인
                     continue; // 다음 항목 진행
@@ -427,13 +433,15 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 spawned[wave.id] = next + 1; // 다음 값 구성
                 if (next < place.combatPoints.Length && place.combatPoints[next] != null) // 다음 조건 확인
                     unit.SetEntryRoute(binding.stageAnchor.InverseTransformPoint(place.combatPoints[next].position), place.entrySeconds); // 진입 초 처리
-                if (place.retreatTarget != null) // 퇴각 대상 조건 확인
-                    unit.SetRetreatRoute(binding.stageAnchor.InverseTransformPoint(place.retreatTarget.position), place.retreatSeconds); // 퇴각 초 처리
+                Transform retreat = place.RetreatFor(next); // 해당 배치에서 개체가 떠날 실제 목적지
+                if (retreat != null) // 현장에 연결한 이탈 위치 확인
+                {
+                    unit.SetRetreatRoute(binding.stageAnchor.InverseTransformPoint(retreat.position), place.retreatSeconds); // 배치의 실제 이탈 경로와 시간 적용
+                }
                 if (profileId == "H-ROCK") // 설정 ID 조건 확인
                     unit.ConfigureRock(wave.id == "W_C02_03", next == 0 ? 0f : 8f); // 다음 값 구성
-                var actor = new Actor { Unit = unit, Wave = wave, Placement = place, SpawnedAt = Attempt.Now }; // 현재 시각 값 구성
+                var actor = new Actor { Unit = unit, Wave = wave, Placement = place, ExitAirspace = place.AirspaceFor(next), SpawnedAt = Attempt.Now }; // 출현 시각과 개체별 실제 이탈 공역 등록
                 actors.Add(actor); // 스토리 씬 연결 처리
-                FlightStoryEnemyProfile profile = FlightStoryCombatProfiles.FindEnemy(profileId); // 설정 ID 값 구성
                 Attempt.RegisterEncounter(unit.InstanceId, RewardClass(profile.RewardClass)); // 보상 처리
                 unit.Defeated += OnDefeated; // 스토리 씬 연결 값 갱신
                 unit.ContactSweep += OnContact; // 스토리 씬 연결 값 갱신
@@ -484,7 +492,7 @@ namespace ProjectG // 프로젝트 G 실행 영역
             if (actor.Unit == null || !actor.Unit.HasExited) // 존재 조건 확인
                 return false; // 현재 조건 불충족
             float radius = actor.Unit.Profile.Radius; // 반경 값 구성
-            return FlightStorySpatial.ContainsSphere(place.approvedExitAirspace, actor.Unit.transform.position, radius) // 반경 결과 반환
+            return FlightStorySpatial.ContainsSphere(actor.ExitAirspace, actor.Unit.transform.position, radius) // 실제 개체의 지정 공역 안에 전체 반경이 도착한 상태
                 && place.forbiddenExitVolumes.All(x => !FlightStorySpatial.OverlapsSphere(x, actor.Unit.transform.position, radius)); // 이탈 결과 선택
         }
 
@@ -540,6 +548,34 @@ namespace ProjectG // 프로젝트 G 실행 영역
         internal bool HasCurrentWavePreview(string waveId) // 현재 배치가 실제 사격 방향을 표시한 상태
         {
             return Ready && !Finished && !stopping && actors.Any(actor => actor.Wave.id == waveId && actor.Wave.sceneId == Attempt.CurrentSceneId && actor.Unit != null && actor.Unit.HasAttackPreview); // 다른 구간이나 이전 개체의 예고 제외
+        }
+
+        internal bool CanReleaseNextWave(string previousFact, string nextFact, int maxAlive) // 현재 교전의 다음 유한 배치 조건
+        {
+            if (!CanDriveFieldObjectives || actors.Count == 0) // 실제로 시작하지 않은 교전이나 정산 확인
+            {
+                return false; // 유한 배치의 사전 진행 차단
+            }
+            string scene = Attempt.CurrentSceneId; // 실제 교전이 이어지는 장면
+            FlightStoryWave previous = Catalog.waves.FirstOrDefault(w => w.stageId == Stage.id && w.sceneId == scene && binding.Wave(w.id).activationFact == previousFact); // 실제로 모두 발행돼야 하는 직전 배치
+            FlightStoryWave next = Catalog.waves.FirstOrDefault(w => w.stageId == Stage.id && w.sceneId == scene && binding.Wave(w.id).activationFact == nextFact); // 해당 출격의 최소 경과 시간을 가진 다음 배치
+            return previous != null && next != null && spawned.TryGetValue(previous.id, out int count) && count == previous.SlotCount // 직전 배치 슬롯 전원의 실제 출현
+                && Attempt.Now - actors[0].SpawnedAt >= next.offset // 실제 첫 교전 기준의 지정 경과 시간
+                && ActiveCount <= maxAlive; // 이탈 중인 개체까지 포함한 실제 출현 한도
+        }
+
+        internal bool AreCurrentWavesSafe() => CanDriveFieldObjectives && SceneHasThreatGate(Attempt.CurrentSceneId) && ThreatsSafe(Attempt.CurrentSceneId); // 현재 유한 웨이브의 실제 처치 또는 외곽 이탈
+
+        internal bool HasThreatNear(Vector3 center, float radius, Vector3 forward) // 보호 구역에 들어온 개체와 실제 비행 중 적탄 확인
+        {
+            foreach (Actor actor in actors) // 현재 출격에 등록된 실제 접근 개체
+            {
+                if (actor.Unit != null && actor.Unit.CanThreaten && FlightStorySpatial.OverlapsDefenseArea(center, radius, forward, actor.Unit.transform.position, actor.Unit.Profile.Radius)) // 접근 개체의 실제 반경과 위치
+                {
+                    return true; // 보호 작업을 일시 중지할 현재 위협
+                }
+            }
+            return pool.HasStoryThreatNear(center, radius, forward); // 이미 발사된 현재 임무 탄도 확인
         }
 
         private bool ThreatsSafe(string scene) // 장면 처리

@@ -33,6 +33,13 @@ namespace ProjectG // 프로젝트 G 실행 영역
             return (volume.ClosestPoint(center) - center).sqrMagnitude <= radius * radius; // 반경 결과 반환
         }
 
+        internal static bool OverlapsDefenseArea(Vector3 center, float radius, Vector3 forward, Vector3 target, float targetRadius) // 원형 작업 구역 또는 선박 전방의 위협 점유
+        {
+            Vector3 offset = target - center; // 보호 중심에서 본 위협의 현재 위치
+            float extent = radius + targetRadius; // 위협 전체 반경을 포함한 검사 거리
+            return offset.sqrMagnitude <= extent * extent && Vector3.Dot(offset, forward) >= -targetRadius; // 보호 반경과 전방 경계를 만족하는 위협
+        }
+
         private static Vector3 Abs(Vector3 value) => new Vector3(Mathf.Abs(value.x), Mathf.Abs(value.y), Mathf.Abs(value.z)); // 값 결과 선택
     }
 }

@@ -122,6 +122,15 @@ namespace ProjectG.Tests // 프롤로그 정산과 다음 장 연결 시험
                 CollectionAssert.Contains((string[])Value(progress, "CompletedMissions"), "M-P-1"); // P-S07에서만 끝난 전체 임무
                 Assert.That(Value(isolated, "Gold"), Is.EqualTo(gold)); // 안전 조사와 출발의 중복 보상 없음
                 yield return FlightStoryChapterOnePlayTests.PlayUnlockedChapterAndSettle(isolated, gold); // 실제 프롤로그 저장으로 해금된 1장 임무 검증
+                yield return FlightStoryObservatoryPlayTests.PlayUnlockedAndSettle(isolated, ReloadStore); // 관측소 정산 뒤 안전 장면 재진입과 2장 해금
+
+                object ReloadStore() // 실제 저장 파일을 닫았다 다시 읽는 동일 시험 경로
+                {
+                    isolated.Dispose(); // 현재 게임 프로필의 파일 닫기
+                    isolated = (IDisposable)Activator.CreateInstance(GameType("FlightProgressStore"), file); // 같은 파일에서 복원한 실제 저장
+                    current.SetValue(null, isolated); // 정상 게임이 참조할 복원된 프로필
+                    return isolated; // 새 게임 화면에서 읽을 사이의 동일 프로필
+                }
             }
             finally // 사용자 프로필과 가상 장치 원상 복구
             {

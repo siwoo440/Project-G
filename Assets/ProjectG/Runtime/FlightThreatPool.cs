@@ -336,6 +336,19 @@ namespace ProjectG // 프로젝트 게임 영역
             return count; // 몇 발을 지웠는지 환산
         }
 
+        internal bool HasStoryThreatNear(Vector3 center, float radius, Vector3 forward) // 관측소 작업에 영향을 주는 실제 비행 중 스토리 적탄
+        {
+            foreach (var shot in storyFlights) // 현재 등록된 스토리 탄막만 확인
+            {
+                FlightThreatBolt bolt = shot.Key; // 풀의 실제 투사체
+                if (shot.Value.Delay <= 0f && FlightStorySpatial.OverlapsDefenseArea(center, radius, forward, bolt.Location.position, bolt.Radius)) // 이미 발사한 적탄의 실제 좌표와 반경
+                {
+                    return true; // 현재 작업을 일시 중지할 위험 탄
+                }
+            }
+            return false; // 구역 내 실제 적탄 없음
+        }
+
         internal int CancelWithin(Vector3 origin, float radius, int maximum) // 허용된 적탄만 정해진 수까지 상쇄
         {
             float limit = radius * radius; // 결계 중심의 제곱 반경

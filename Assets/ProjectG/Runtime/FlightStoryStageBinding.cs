@@ -22,6 +22,11 @@ namespace ProjectG // 프로젝트 G 실행 영역
         public float outsideHoldSeconds; // 초 값
         public Collider[] forbiddenExitVolumes = Array.Empty<Collider>(); // 이탈 값
         public Collider approvedExitAirspace; // 이탈 값
+        public Transform[] slotRetreatTargets = Array.Empty<Transform>(); // 개체별로 지정한 이탈 좌표
+        public Collider[] slotExitAirspaces = Array.Empty<Collider>(); // 개체별로 검사할 외곽 공역
+
+        internal Transform RetreatFor(int slot) => slotRetreatTargets.Length == 0 ? retreatTarget : slotRetreatTargets[slot]; // 기존 공용 지점 또는 개체의 실제 이탈 위치
+        internal Collider AirspaceFor(int slot) => slotExitAirspaces.Length == 0 ? approvedExitAirspace : slotExitAirspaces[slot]; // 기존 공용 공역 또는 개체의 실제 도착 범위
     }
 
     [Serializable] // 데이터 변환 및 형식 선언
@@ -120,11 +125,19 @@ namespace ProjectG // 프로젝트 G 실행 영역
                 if (string.IsNullOrWhiteSpace(item.activationFact) || !(Scene(wave.sceneId)?.readinessFacts.Contains(item.activationFact) ?? false)) // 장면 ID 조건 확인
                     errors.Add("Wave activation must use a current-scene evidence signal: " + wave.id); // ID 처리
                 bool nonlethal = wave.composition.Any(x => FlightStoryCombatProfiles.FindEnemy(x.enemy)?.IsNonlethal == true && x.enemy != "H-ROCK"); // 웨이브 결과 선택
+                bool perSlot = item.slotRetreatTargets.Length != 0 || item.slotExitAirspaces.Length != 0; // 개체별 이탈 경로의 제작 여부
+                bool validSlotExit = item.slotRetreatTargets.Length == wave.SlotCount && item.slotExitAirspaces.Length == wave.SlotCount
+                    && item.slotRetreatTargets.All(point => point != null) && item.slotExitAirspaces.All(volume => volume is BoxCollider || volume is SphereCollider); // 모든 개체의 물리 이탈 참조
+                bool hasExit = perSlot ? validSlotExit : item.retreatTarget != null && item.approvedExitAirspace != null; // 개체별 또는 공용 이탈의 유효성
+                if (perSlot && !validSlotExit) // 일부 슬롯이 비어 있는 개체별 이탈 경로
+                {
+                    errors.Add("Every slot needs an authored retreat point and airspace: " + wave.id); // 불완전한 개체별 이탈의 출격 차단
+                }
                 if (nonlethal && (item.safetyFacts.Length == 0 || string.IsNullOrWhiteSpace(item.safetySceneId))) // 안전 장면 ID 조건 확인
                     errors.Add("Nonlethal encounter needs a separate safety confirmation: " + wave.id); // ID 처리
-                if (nonlethal && wave.composition[0].enemy != "B-KARDEN" && (item.retreatTarget == null || item.approvedExitAirspace == null)) // 퇴각 대상 조건 확인
+                if (nonlethal && wave.composition[0].enemy != "B-KARDEN" && !hasExit) // 비살상 개체의 실제 안전 이탈 조건
                     errors.Add("Nonlethal exit must have reviewed geometry: " + wave.id); // ID 처리
-                if (item.automaticExitSeconds > 0 && (item.approvedExitAirspace == null || item.retreatTarget == null)) // 퇴각 대상 조건 확인
+                if (item.automaticExitSeconds > 0 && !hasExit) // 시간에 따른 개체의 실제 안전 이탈 조건
                     errors.Add("Timed survivors need reviewed safe exit geometry: " + wave.id); // ID 처리
                 if (item.approvedExitAirspace != null && !(item.approvedExitAirspace is BoxCollider) && !(item.approvedExitAirspace is SphereCollider)) // 이탈 조건 확인
                     errors.Add("Safe airspace must use a supported box or sphere volume: " + wave.id); // ID 처리

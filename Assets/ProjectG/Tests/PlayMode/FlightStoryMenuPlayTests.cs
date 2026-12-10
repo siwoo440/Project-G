@@ -24,7 +24,7 @@ namespace ProjectG.Tests // 실행 가능한 스토리 화면 검증
             Assert.That(title.text, Does.Contain("바람을 적는 사람")); // 첫 장면 원문 제목
             menu.Find("NextScene").GetComponent<Button>().onClick.Invoke(); // 임무 안의 다음 원문
             Assert.That(title.text, Does.Contain("처음 맞춘 방향")); // 두 번째 장면의 실제 제목
-            menu.Find("Mission3").GetComponent<Button>().onClick.Invoke(); // 후속 제작 예정인 관측소 방어 임무
+            menu.Find("Mission4").GetComponent<Button>().onClick.Invoke(); // 후속 제작 예정인 제2장 임무
             Button launch = menu.Find("Launch").GetComponent<Button>(); // 후속 장면의 실제 출격 진입 버튼
             Assert.That(launch.interactable, Is.False); // 바인딩 없는 임무 시작 제한
             launch.onClick.Invoke(); // 직접 호출에서도 준비 경계 유지
